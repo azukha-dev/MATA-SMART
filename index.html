@@ -2024,10 +2024,15 @@ function _pClearAll(){
 }
 
 /** true jika data (segar maupun basi) sudah ada -> tidak perlu tampilkan "Loading..." */
+var FAST_KEY = /^(laporList|laporSummary|laporLeaderboard|pcVisits_|vpmCeoVisits_)/;
+var FAST_TTL_MS = 30 * 1000;
+function _isFast(k){ return FAST_KEY.test(k); }
+
 function cacheHas(key){
-  if(window._dataCache[key]) return true;
-  var p = _pGet(key);
-  return !!(p && p.ts && (Date.now() - p.ts) < CACHE_STALE_MS);
+  var e = window._dataCache[key] || _pGet(key);
+  if(!e || !e.ts) return false;
+  var age = Date.now() - e.ts;
+  return _isFast(key) ? age < FAST_TTL_MS : age < CACHE_STALE_MS;
 }
 
 function _revalidate(key, fetchFn, ok, bad){
@@ -2054,14 +2059,15 @@ function _revalidate(key, fetchFn, ok, bad){
 
 /** fetchFn menerima (successCb, errorCb). Segar -> langsung pakai. Basi -> pakai dulu, perbarui di belakang layar. */
 function cachedCall(cacheKey, fetchFn, onSuccess, onError){
-  var now = Date.now();
+  var now = Date.now(), fast = _isFast(cacheKey);
   var mem = window._dataCache[cacheKey];
   if(!mem){
     var p = _pGet(cacheKey);
     if(p && p.ts && (now - p.ts) < CACHE_STALE_MS){ mem = window._dataCache[cacheKey] = p; }
   }
-  if(mem && (now - mem.ts) < CACHE_TTL_MS){ onSuccess(mem.data); return; }
-  if(mem){ onSuccess(mem.data); _revalidate(cacheKey, fetchFn, null, null); return; }
+  if(mem && (now - mem.ts) < (fast ? FAST_TTL_MS : CACHE_TTL_MS)){ onSuccess(mem.data); return; }
+  if(mem && !fast){ onSuccess(mem.data); _revalidate(cacheKey, fetchFn, null, null); return; }
+  // key Lapor: data basi TIDAK dipakai, langsung ambil baru
   _revalidate(cacheKey, fetchFn, onSuccess, onError);
 }
 
