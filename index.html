@@ -22,8 +22,8 @@
 (function(){
   var API_URL = 'https://script.google.com/macros/s/AKfycbwmrUyLFYVXR03-E81V9ZlF6loqNLBYHRelhoRasVEP226Swciv4R7QAJfbZijxIdOehg/exec';
   var MAX_PARALLEL = 6, active = 0, hi = [], lo = [];
-  var NO_RETRY = /^(submit|update|approve|reject|add|assign|upload|fill|register|export)/;
-  var MUTATE   = /^(submit|update|approve|reject|add|assign|upload|fill)/;
+  var NO_RETRY = /^(submit|update|approve|reject|add|assign|upload|fill|register|export|generate|save|fmSubmit|fmSigned|fmGenerate|fmSave)/;
+  var MUTATE   = /^(submit|update|approve|reject|add|assign|upload|fill|fmSubmit|fmSigned)/;
 
   // warm-up: bangunkan GAS selagi halaman login tampil
   try{ fetch(API_URL, { mode:'no-cors' }).catch(function(){}); }catch(e){}
@@ -85,6 +85,8 @@
   <meta charset="utf-8">
   <link href="https://fonts.googleapis.com/css2?family=Miriam+Libre:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <style>
     :root{
       --green-dark:#132b15;
@@ -2024,7 +2026,7 @@ function _pClearAll(){
 }
 
 /** true jika data (segar maupun basi) sudah ada -> tidak perlu tampilkan "Loading..." */
-var FAST_KEY = /^(laporList|laporSummary|laporLeaderboard|pcVisits_|vpmCeoVisits_)/;
+var FAST_KEY = /^(laporList|laporSummary|laporLeaderboard|pcVisits_|vpmCeoVisits_|yearlyTrend_|dashboardSummary)/;
 var FAST_TTL_MS = 30 * 1000;
 function _isFast(k){ return FAST_KEY.test(k); }
 
@@ -10013,5 +10015,1137 @@ function isvSaveVerif(row){
     fotoBase64:f.b64, fotoMime:f.mime, fotoName:f.name }, row);
 }
 </script>
+<style>
+/* ===== FORM UPDATE: HEATLOSS / RIKSA UJI / SIMULASI (clone BI SMART) ===== */
+.fm-sec{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 2px 8px;}
+.fm-bcard{background:#fff;border:1px solid rgba(19,43,21,.06);border-radius:20px;padding:14px;margin-bottom:10px;}
+.fm-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
+.fm-bt{font-weight:800;color:var(--green-dark);font-size:14px;}
+.fm-bs{font-size:11px;color:var(--muted);margin-top:2px;}
+.fm-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;}
+.fm-k{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);}
+.fm-v{font-weight:800;font-size:13px;margin-top:2px;color:var(--green-dark);}
+.fm-v.bad{color:#b42318;}.fm-v.warn{color:#a86f00;}
+.fm-bcard .btn{margin-top:4px;}
+.fm-drop{border:2px dashed #c9d3b0;border-radius:16px;padding:18px;text-align:center;cursor:pointer;background:#fafbf3;}
+.fm-drop b{display:block;font-size:13px;color:var(--muted);margin-top:4px;}
+.fm-drop small{font-size:11px;color:var(--muted);}
+.fm-file{display:none;align-items:center;gap:10px;background:var(--green-light);border-radius:12px;padding:10px 12px;margin-top:8px;}
+.fm-file.on{display:flex;}
+.fm-fn{display:block;font-size:13px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fm-file small{font-size:11px;color:var(--muted);}
+.fm-x{border:none;background:none;font-size:18px;color:var(--muted);cursor:pointer;}
+.fm-err{font-size:12px;font-weight:700;color:#b42318;margin:6px 0 0;}
+.fm-prow{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px;}
+.fm-pbar{height:8px;border-radius:99px;background:#e1e8cf;overflow:hidden;}
+.fm-pbar i{display:block;height:100%;width:0;background:var(--green-dark);transition:width .3s;}
+.fm-choice{display:flex;gap:12px;align-items:center;padding:14px;border:1.5px solid #e1e8cf;border-radius:16px;background:#fff;width:100%;margin-bottom:10px;cursor:pointer;text-align:left;font-family:inherit;}
+.fm-choice:active{transform:scale(.98);}
+.fm-choice .ic{width:44px;height:44px;border-radius:12px;background:var(--green-light);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;}
+.fm-choice b{display:block;font-size:14px;color:var(--text);}
+.fm-choice small{font-size:12px;color:var(--muted);}
+.fm-chk{display:flex;align-items:flex-start;gap:10px;padding:10px 8px;border-bottom:1px solid rgba(19,43,21,.07);font-size:13px;cursor:pointer;border-radius:10px;}
+.fm-chk:last-child{border-bottom:none;}
+.fm-chk input{width:18px;height:18px;margin-top:1px;accent-color:#132b15;flex:none;}
+.fm-chk.on{background:#f3f6d6;}
+.fm-list{background:#f6f8ee;border-radius:16px;padding:4px;}
+.fm-shift{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;}
+.fm-shbtn{border:2px solid #e1e8cf;background:#fff;border-radius:16px;padding:14px 6px;font-weight:800;font-size:13px;color:var(--muted);cursor:pointer;font-family:inherit;}
+.fm-shbtn small{display:block;font-weight:600;font-size:11px;margin-top:3px;}
+.fm-shbtn.on{background:var(--green-dark);border-color:var(--green-dark);color:var(--cream);}
+.fm-srow{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid rgba(19,43,21,.07);}
+.fm-srow:last-child{border-bottom:none;}
+.fm-sbox{width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;margin-top:2px;background:#eef1e4;color:#94a3b8;border:1.5px dashed #cbd5c1;}
+.fm-sbox.ok{background:var(--green-light);color:var(--green-dark);border:none;}
+.fm-sn{font-size:13px;font-weight:700;color:var(--text);line-height:1.4;}
+.fm-sd{font-size:11px;font-weight:600;margin-top:3px;color:var(--muted);}
+.fm-pend{background:#fff;border:1px solid rgba(19,43,21,.08);border-left:4px solid #d64545;border-radius:16px;padding:12px 14px;margin-bottom:10px;}
+.fm-pend b{color:var(--green-dark);}
+.fm-pend small{display:block;font-size:11px;color:var(--muted);margin:3px 0 8px;}
+.fm-two{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+
+/* layar penuh (form heatloss & preview) */
+.fm-full{position:fixed;inset:0;z-index:9500;background:var(--bg);display:none;flex-direction:column;}
+.fm-full.on{display:flex;}
+.fm-fhead{padding:max(14px,env(safe-area-inset-top)) 16px 12px;background:var(--green-dark);color:var(--cream);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;}
+.fm-fhead b{font-size:15px;display:block;}.fm-fhead small{font-size:12px;opacity:.75;}
+.fm-fhead button.cl{background:none;border:none;color:#fff;font-size:26px;cursor:pointer;}
+.fm-fbody{flex:1;overflow-y:auto;padding:14px;-webkit-overflow-scrolling:touch;}
+.fm-ffoot{padding:12px 16px max(12px,env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e1e8cf;display:flex;gap:10px;flex-shrink:0;}
+.fm-ffoot .btn{margin:0;}
+.fm-rcard{background:#fff;border:1px solid rgba(19,43,21,.06);border-radius:16px;padding:12px;margin-bottom:10px;}
+.fm-rt{font-size:13px;font-weight:800;color:var(--green-dark);}
+.fm-rs{font-size:11px;color:var(--muted);margin-bottom:8px;}
+.fm-prow2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;}
+.fm-pbox{aspect-ratio:4/3;border:2px dashed #c9d3b0;border-radius:12px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;cursor:pointer;background:#fafbf3;font-size:11px;color:var(--muted);text-align:center;font-weight:700;}
+.fm-pbox.miss{border-color:#d64545;background:#fde6e4;color:#b42318;}
+.fm-pbox img{width:100%;height:100%;object-fit:cover;}
+.fm-pbox .rm{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;}
+.fm-ket{width:100%;box-sizing:border-box;border:1.5px solid #e1e8cf;border-radius:10px;padding:8px 10px;font-size:12px;resize:none;background:#fafbf3;}
+.fm-prev{background:#334155;}
+.fm-prev .fm-fhead{background:#1e293b;}
+.fm-pscroll{flex:1;overflow:auto;padding:20px 10px;}
+
+/* dokumen preview Heatloss */
+.fm-doc{background:#fff;color:#111;max-width:1100px;margin:0 auto;padding:16px;box-shadow:0 4px 24px rgba(0,0,0,.3);overflow:visible;}
+.fm-doc *{word-wrap:break-word;overflow-wrap:break-word;}
+.fm-doc h2{text-align:center;margin:0 0 6px;font-size:17px;font-weight:800;}
+.fm-doc .hdr{margin-bottom:12px;}.fm-doc .hdr div{font-size:12px;margin-bottom:3px;}
+.fm-doc table{width:100%;border-collapse:collapse;margin-top:6px;table-layout:fixed;}
+.fm-doc th,.fm-doc td{border:1px solid #333;padding:5px;font-size:10.5px;vertical-align:middle;text-align:center;white-space:normal;}
+.fm-doc th{background:#dfe8c0;color:#132b15;font-weight:700;}
+.fm-doc td.area{font-weight:700;}
+.fm-doc td.ket{text-align:left;}
+.fm-doc .foto{padding:4px;}
+.fm-doc .foto img{display:block;margin:0 auto;width:100%;max-width:150px;height:auto;object-fit:contain;}
+.fm-doc col.c-no{width:3%;}.fm-doc col.c-area{width:13%;}.fm-doc col.c-pos{width:11%;}
+.fm-doc col.c-foto{width:20%;}.fm-doc col.c-ket{width:17%;}.fm-doc col.c-fb{width:16%;}
+.fm-doc .pg{margin-bottom:24px;}
+.fm-doc .cont{font-size:10px;font-weight:600;color:#94a3b8;margin:-6px 0 10px;font-style:italic;}
+
+/* dokumen Berita Acara */
+.fm-ba{background:#fff;color:#111;max-width:800px;margin:0 auto;box-shadow:0 4px 24px rgba(0,0,0,.3);}
+.fm-ba *{word-wrap:break-word;overflow-wrap:break-word;}
+.fm-ba .pg{padding:36px 40px;page-break-after:always;}
+.fm-ba .ttl{text-align:center;font-weight:800;font-size:17px;text-transform:uppercase;margin:0 0 2px;}
+.fm-ba .sub{text-align:center;font-size:11px;color:#64748b;margin-bottom:14px;}
+.fm-ba .cont{font-size:10px;font-weight:600;color:#94a3b8;margin:-6px 0 10px;font-style:italic;text-align:right;}
+.fm-ba .sh{font-weight:700;font-size:13px;margin:14px 0 8px;text-transform:uppercase;color:#315a2d;}
+.fm-ba table.info{width:100%;border-collapse:collapse;}
+.fm-ba table.info td{padding:3px 4px;font-size:12.5px;vertical-align:top;}
+.fm-ba table.info td.l{width:140px;color:#475569;}
+.fm-ba .intro{font-size:12.5px;line-height:1.8;margin:14px 0;text-align:justify;}
+.fm-ba .kb{margin-bottom:12px;padding:10px 12px;border:1px solid #dbe4ee;border-radius:8px;background:#f6f8ee;}
+.fm-ba .kt{font-size:12.5px;font-weight:700;margin:0 0 6px;}
+.fm-ba ol{margin:0 0 8px;padding-left:20px;}.fm-ba li{font-size:12px;margin-bottom:4px;line-height:1.6;}
+.fm-ba .kk{font-size:11px;font-style:italic;color:#475569;margin:0;line-height:1.6;}
+.fm-ba .ti p{font-size:12px;line-height:1.7;margin:0 0 8px;}
+.fm-ba .ts{margin-bottom:10px;}.fm-ba .tst{font-size:12px;font-weight:700;margin:0 0 4px;}
+.fm-ba table.ps{width:100%;border-collapse:collapse;margin-top:6px;}
+.fm-ba table.ps th,.fm-ba table.ps td{border:1px solid #333;padding:7px 8px;font-size:12px;vertical-align:middle;}
+.fm-ba table.ps th{background:#dfe8c0;color:#132b15;text-align:center;}
+.fm-ba table.ps td.no{text-align:center;width:32px;}.fm-ba table.ps td.jb{width:34%;}.fm-ba table.ps td.sg{height:50px;}
+.fm-ba .pgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:8px;}
+.fm-ba .pfr{width:100%;height:280px;border:1px solid #ccc;border-radius:6px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.fm-ba .pfr img{max-width:100%;max-height:100%;object-fit:contain;}
+.fm-ba .clo{font-size:12.5px;margin-top:18px;line-height:1.8;text-align:justify;}
+.fm-ba .sgb{display:flex;justify-content:space-between;margin-top:30px;gap:16px;}
+.fm-ba .sgx{flex:1;text-align:center;font-size:12px;}
+.fm-ba .sgl{margin-top:56px;border-top:1px solid #333;padding-top:5px;font-weight:700;}
+
+/* tabel validasi Excel */
+#fm-hlv-grid td.bad{position:relative;background:#fecaca;color:#b91c1c;font-weight:700;outline:2px solid #dc2626;outline-offset:-2px;cursor:pointer;}
+#fm-hlv-grid td.bad::after{content:'';position:absolute;top:0;right:0;border-style:solid;border-width:0 11px 11px 0;border-color:transparent #dc2626 transparent transparent;}
+#fm-hlv-tip{position:fixed;z-index:9900;display:none;max-width:260px;background:#fffbe6;border:1px solid #d97706;border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.5;color:#451a03;box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none;}
+</style>
+
+<script>
+/* ================================================================
+   FORM UPDATE: HEATLOSS / RIKSA UJI / SIMULASI — clone BI SMART
+   ================================================================ */
+var FM_FOLDER_ID = '17I-lKhYd4E05BvoAZHv6ajLBrAu-7Wsc';   // sesuaikan dengan folder Drive MATA bila berbeda
+var FM = { pabrik:'', tab:'hl', app:null, riksa:null, dar:null, pend:[], files:{}, hlT:null, hlf:{}, hlfPages:null, sim:{ mode:'upload', shift:0 }, baPhotos:[], signed:null, injected:false };
+
+/* ---------- util ---------- */
+function fmE(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fmEl(id){ return document.getElementById(id); }
+function fmCan(p){ return !!CURRENT_USER && (CURRENT_USER.role === 'ADMIN' || CURRENT_USER.role === p); }
+function fmDate(s){ if(!s) return '—'; try{ return new Date(s).toLocaleDateString('id-ID', { day:'numeric', month:'short', year:'numeric' }); }catch(e){ return s; } }
+function fmTodayISO(){ return new Date().toISOString().split('T')[0]; }
+function fmDaysTo(d){ var t = new Date(); t.setHours(0,0,0,0); return Math.ceil((d - t) / 86400000); }
+function fmShort(h){
+  if(h == null || isNaN(h)) return '—';
+  var neg = h < 0, t = Math.abs(Math.round(h)), y = Math.floor(t / 365), r = t - y * 365, m = Math.floor(r / 30), d = r - m * 30, p = [];
+  if(y) p.push(y + 'th'); if(m) p.push(m + 'bln'); if(d || !p.length) p.push(d + 'h');
+  return (neg ? '-' : '') + p.join(' ');
+}
+function fmBL(b){ return /^boiler\s/i.test(b) ? b : 'Boiler ' + b; }
+function fmBN(b){ return String(b).replace(/^boiler\s*/i, '').replace(/riksa\s*uji\s*boiler\s*/i, '').trim(); }
+function fmHlStat(str){
+  if(!str) return { expired:true, label:'Tidak Ada Data', cls:'reject', days:null, expiry:null };
+  var e = new Date(str); e.setMonth(e.getMonth() + 4); e.setHours(0,0,0,0);
+  var d = fmDaysTo(e);
+  if(d < 0) return { expired:true, label:'Expired', cls:'reject', days:d, expiry:e };
+  if(d <= 14) return { expired:false, label:fmShort(d) + ' lagi', cls:'on-progress', days:d, expiry:e };
+  return { expired:false, label:'Aktif', cls:'close', days:d, expiry:e };
+}
+function fmRkStat(str){
+  if(!str || !String(str).trim()) return { expired:true, label:'Tidak Ada Data', cls:'reject', days:null, expiry:null };
+  var e = new Date(str); e.setFullYear(e.getFullYear() + 2); e.setHours(0,0,0,0);
+  var d = fmDaysTo(e);
+  if(d < 0) return { expired:true, label:'Expired', cls:'reject', days:d, expiry:e };
+  if(d <= 30) return { expired:false, label:fmShort(d) + ' lagi', cls:'on-progress', days:d, expiry:e };
+  return { expired:false, label:'Aktif', cls:'close', days:d, expiry:e };
+}
+function fmSimDays(tgl){
+  if(!tgl || !String(tgl).trim()) return null;
+  var d = new Date(tgl); if(isNaN(d.getTime())) return null;
+  d.setMonth(d.getMonth() + 3); d.setHours(0,0,0,0);
+  return fmDaysTo(d);
+}
+function fmOk(res){
+  return res === true || res === 'true' || res === 'success' || res === 'ok'
+    || (res && (res.success === true || res.success === 'true' || res.status === 'success' || res.status === 'ok' || res.result === 'success'))
+    || (typeof res === 'string' && res.toLowerCase().indexOf('success') > -1);
+}
+function fmFull(id, on){ fmEl(id).classList.toggle('on', !!on); }
+
+/* peringatan upload berdekatan (sama seperti BI SMART) */
+function fmLastKey(type, boiler){ return 'fm_last_' + type + '_' + FM.pabrik + '_' + boiler; }
+function fmSaveLast(type, boiler, tanggal){
+  try{ localStorage.setItem(fmLastKey(type, boiler), JSON.stringify({ ts:Date.now(), tanggal:tanggal,
+    time:new Date().toLocaleTimeString('id-ID', { hour:'2-digit', minute:'2-digit' }),
+    date:new Date().toLocaleDateString('id-ID', { day:'numeric', month:'short', year:'numeric' }) })); }catch(e){}
+}
+function fmWarnRecent(type, boiler, label){
+  var info = null;
+  try{ info = JSON.parse(localStorage.getItem(fmLastKey(type, boiler))); }catch(e){}
+  if(!info) return true;
+  var mnt = Math.floor((Date.now() - info.ts) / 60000);
+  if(mnt > 60) return true;
+  return confirm('⚠️ Peringatan Upload Duplikat\n\n' + label + '\n\n📋 Upload terakhir:\n🕐 Jam ' + info.time + ' (' + mnt + ' menit lalu)\n📅 ' + info.date
+    + '\n📄 Dokumen tgl: ' + (info.tanggal || '—') + '\n\nYakin ingin upload ulang?');
+}
+
+/* progress bar */
+function fmProgHtml(id, label){
+  return '<div id="' + id + '-w" style="display:none;margin:12px 0;"><div class="fm-prow"><span>' + label + '</span><span id="' + id + '-p">0%</span></div><div class="fm-pbar"><i id="' + id + '-b"></i></div></div>';
+}
+function fmProgStart(id){
+  var w = fmEl(id + '-w'), b = fmEl(id + '-b'), p = fmEl(id + '-p'), v = 0;
+  w.style.display = 'block'; b.style.width = '0'; p.textContent = '0%';
+  var t = setInterval(function(){ v = Math.min(v + Math.random() * 12, 80); b.style.width = v + '%'; p.textContent = Math.round(v) + '%'; }, 400);
+  return {
+    set:function(n){ clearInterval(t); b.style.width = n + '%'; p.textContent = n + '%'; },
+    hide:function(){ clearInterval(t); w.style.display = 'none'; }
+  };
+}
+
+/* upload file generik */
+function fmDropHtml(key, accept, label, hint){
+  return '<div class="fm-drop" onclick="fmEl(\'fm-' + key + '-in\').click()"><div style="font-size:26px;">📎</div><b id="fm-' + key + '-lbl" data-d="' + label + '">' + label + '</b><small>' + hint + '</small></div>'
+    + '<input type="file" id="fm-' + key + '-in" accept="' + accept + '" style="display:none" onchange="fmOnFile(\'' + key + '\',this)">'
+    + '<div class="fm-file" id="fm-' + key + '-info"><span style="font-size:20px;">📄</span><div style="flex:1;min-width:0;"><b class="fm-fn" id="fm-' + key + '-nm"></b><small id="fm-' + key + '-sz"></small></div>'
+    + '<button class="fm-x" onclick="fmSetFile(\'' + key + '\',null)">✕</button></div><p class="fm-err" id="fm-' + key + '-err"></p>';
+}
+function fmSetFile(key, f){
+  FM.files[key] = f;
+  var info = fmEl('fm-' + key + '-info'), lbl = fmEl('fm-' + key + '-lbl'), inp = fmEl('fm-' + key + '-in');
+  if(f){
+    fmEl('fm-' + key + '-nm').textContent = f.name;
+    fmEl('fm-' + key + '-sz').textContent = (f.size / 1048576).toFixed(2) + ' MB';
+    info.classList.add('on'); lbl.textContent = 'File dipilih ✓';
+  } else {
+    info.classList.remove('on'); lbl.textContent = lbl.getAttribute('data-d'); if(inp) inp.value = '';
+  }
+}
+function fmOnFile(key, input){
+  var f = input.files[0]; if(!f) return;
+  var err = fmEl('fm-' + key + '-err'); err.textContent = '';
+  var ext = f.name.split('.').pop().toLowerCase();
+  var okExt = key === 'sg' ? ['pdf','jpg','jpeg','png'] : ['pdf','xls','xlsx'];
+  if(okExt.indexOf(ext) < 0){ err.textContent = 'Hanya file ' + okExt.join(', ').toUpperCase() + ' yang diizinkan.'; input.value = ''; return; }
+  if(f.size > 10 * 1048576){ err.textContent = 'Ukuran file melebihi 10 MB.'; input.value = ''; return; }
+  if(key === 'hl' && ext === 'xls'){ input.value = ''; err.textContent = 'Format .xls lama tidak bisa diperiksa. Simpan ulang sebagai .xlsx atau gunakan form standar.'; return; }
+  if(key === 'hl' && ext === 'xlsx'){ fmHlValidate(f, function(ok){ if(ok) fmSetFile('hl', f); else { input.value = ''; fmSetFile('hl', null); } }); return; }
+  fmSetFile(key, f);
+}
+function fmReadB64(file, cb, fail){
+  var r = new FileReader();
+  r.onload = function(e){ var b = String(e.target.result).split(',')[1]; if(!b) fail(); else cb(b); };
+  r.onerror = fail;
+  r.readAsDataURL(file);
+}
+function fmResize(file, maxW, q, cb, fail){
+  var done = false, tm;
+  function ok(u){ if(done) return; done = true; clearTimeout(tm); cb(u); }
+  var r = new FileReader();
+  r.onload = function(e){
+    var raw = e.target.result;
+    tm = setTimeout(function(){ ok(raw); }, 6000);
+    var im = new Image();
+    im.onload = function(){
+      try{
+        var k = Math.min(1, maxW / im.width), c = document.createElement('canvas');
+        c.width = Math.round(im.width * k) || im.width; c.height = Math.round(im.height * k) || im.height;
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        ok(c.toDataURL('image/jpeg', q));
+      }catch(err){ ok(raw); }
+    };
+    im.onerror = function(){ ok(raw); };
+    im.src = raw;
+  };
+  r.onerror = function(){ if(!done){ done = true; if(fail) fail(); } };
+  r.readAsDataURL(file);
+}
+function fmDownloadPanel(fileId, name){
+  var url = 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(fileId) + '&export=download&confirm=t';
+  dlPanel('<div style="font-weight:800;color:#132b15;margin-bottom:4px;">✅ File siap</div>'
+    + '<div style="font-size:12px;color:#6f7f6c;margin-bottom:14px;word-break:break-all;">' + fmE(name) + '</div>'
+    + '<a class="btn" href="' + url + '" download target="_self" rel="noopener" style="display:block;text-align:center;text-decoration:none;box-sizing:border-box;">Download File</a>'
+    + '<a href="' + url + '" target="_blank" rel="noopener" style="display:block;margin:10px 0;font-size:12px;color:#315a2d;font-weight:700;text-decoration:underline;">Buka di browser (jika tombol gagal)</a>'
+    + '<button class="btn outline" onclick="dlClose()">Tutup</button>');
+}
+function fmShowOk(tipe, boilerLabel, tanggal){
+  fmEl('fm-ok-tipe').textContent = tipe;
+  fmEl('fm-ok-unit').textContent = FM.pabrik;
+  fmEl('fm-ok-boiler').textContent = boilerLabel || '—';
+  fmEl('fm-ok-tgl').textContent = tanggal ? fmDate(tanggal) : '—';
+  fmEl('modal-fm-ok').classList.add('show');
+}
+
+/* ---------- tombol "Update Data" pada modal detail dashboard ---------- */
+function fmAddBtn(p, tab){
+  var b = fmEl('breakdown-body');
+  if(!b || !fmCan(p)) return;
+  b.insertAdjacentHTML('beforeend', '<button class="btn" style="margin-top:14px;" onclick="fmOpen(\'' + p + '\',\'' + tab + '\')">Update Data ' + fmE(p) + '</button>');
+}
+[['openHeatlossDetail','hl'], ['openRiksaUjiDetail','rk'], ['openSimulasiDetail','sm']].forEach(function(m){
+  var o = window[m[0]];
+  if(typeof o !== 'function') return;
+  window[m[0]] = function(p){ o.apply(this, arguments); fmAddBtn(p, m[1]); };
+});
+
+/* ---------- buka halaman / muat data ---------- */
+function fmOpen(p, tab){
+  if(!fmCan(p)){ showToast('Anda tidak berhak mengubah data pabrik ini'); return; }
+  fmInject();
+  closeModal('modal-breakdown');
+  CURRENT_TAB = 'fm';
+  ['dashboard','monitoring','capex','eForm','lapor'].forEach(function(t){ var b = fmEl('nav-' + t); if(b) b.classList.remove('active'); });
+  FM.pabrik = p; FM.tab = tab || 'hl'; FM.app = FM.riksa = FM.dar = null; FM.pend = [];
+  fmEl('content-area').innerHTML = '<div class="breadcrumb" onclick="fmBack()">← Kembali ke Dashboard</div><div class="section-title">Update Data — ' + fmE(p) + '</div><div class="loading">Loading data...</div>';
+  window.scrollTo(0, 0);
+  fmLoad();
+}
+function fmBack(){ goTo('dashboard'); }
+
+function fmLoad(){
+  var p = FM.pabrik, left = 4;
+  function done(){ if(--left === 0 && CURRENT_TAB === 'fm' && FM.pabrik === p) fmDraw(); }
+  google.script.run.withSuccessHandler(function(d){ FM.app = d || { boilers:[] }; done(); }).withFailureHandler(function(){ FM.app = { boilers:[] }; done(); }).getAllData(p);
+  google.script.run.withSuccessHandler(function(d){ FM.riksa = d || []; done(); }).withFailureHandler(function(){ FM.riksa = []; done(); }).getRiksaDetail(p);
+  google.script.run.withSuccessHandler(function(d){ FM.dar = d || {}; done(); }).withFailureHandler(function(){ FM.dar = {}; done(); }).getShiftDarurat(p);
+  google.script.run.withSuccessHandler(function(d){ FM.pend = d || []; done(); }).withFailureHandler(function(){ FM.pend = []; done(); }).getPendingSimulasiReviews(p);
+}
+function fmSwitchPabrik(p){ fmOpen(p, FM.tab); }
+function fmSetTab(t){ FM.tab = t; fmDraw(); window.scrollTo(0, 0); }
+
+function fmDraw(){
+  var h = '<div class="breadcrumb" onclick="fmBack()">← Kembali ke Dashboard</div><div class="section-title">Update Data — ' + fmE(FM.pabrik) + '</div>';
+  if(CURRENT_USER.role === 'ADMIN'){
+    h += '<div class="pabrik-tabs">' + ['JLMM','KUYM'].map(function(p){ return '<button class="' + (p === FM.pabrik ? 'active' : '') + '" onclick="fmSwitchPabrik(\'' + p + '\')">' + p + '</button>'; }).join('') + '</div>';
+  }
+  h += '<div class="wtp-tabs">' + [['hl','Heatloss'],['rk','Riksa Uji'],['sm','Simulasi']].map(function(t){
+    return '<button class="wtp-tab-btn' + (FM.tab === t[0] ? ' active' : '') + '" onclick="fmSetTab(\'' + t[0] + '\')">' + t[1] + '</button>';
+  }).join('') + '</div>';
+  h += FM.tab === 'hl' ? fmHlHtml() : (FM.tab === 'rk' ? fmRkHtml() : fmSmHtml());
+  fmEl('content-area').innerHTML = h;
+}
+
+/* ================= TAB HEATLOSS ================= */
+function fmHlHtml(){
+  var bs = (FM.app && FM.app.boilers) || [];
+  var h = '<button class="btn outline" style="margin:0 0 6px;" onclick="fmHlTemplate()">' + MI.download + 'Download Form Heatloss (Excel)</button>'
+    + '<div class="fm-sec">Baseline · Masa Aktif 4 Bulan</div>';
+  if(!bs.length) return h + '<div class="empty-state">Tidak ada data boiler.</div>';
+  bs.forEach(function(b, i){
+    var s = fmHlStat(b.heatloss), cls = s.expired ? 'bad' : (s.days !== null && s.days <= 14 ? 'warn' : '');
+    h += '<div class="fm-bcard"><div class="fm-top"><div><div class="fm-bt">' + fmE(fmBL(b.boilerNo)) + '</div><div class="fm-bs">Terakhir: ' + (b.heatloss ? fmDate(b.heatloss) : '—') + '</div></div>'
+      + '<span class="status-pill ' + s.cls + '">' + fmE(s.label) + '</span></div>'
+      + '<div class="fm-grid2"><div><div class="fm-k">Masa Aktif s/d</div><div class="fm-v ' + cls + '">' + (s.expiry ? fmDate(s.expiry.toISOString()) : '—') + '</div></div></div>'
+      + '<button class="btn" onclick="fmHlChoice(' + i + ')">Update Heatloss</button></div>';
+  });
+  return h;
+}
+function fmHlChoice(idx){
+  var b = FM.app.boilers[idx]; if(!b) return;
+  if(!fmWarnRecent('heatloss', b.boilerNo, fmBL(b.boilerNo) + ' · Unit ' + FM.pabrik)) return;
+  FM.hlT = { boilerNo:b.boilerNo, idx:idx };
+  fmEl('fm-hlc-sub').textContent = fmBL(b.boilerNo);
+  fmEl('modal-fm-hlc').classList.add('show');
+}
+function fmHlChooseUpload(){
+  closeModal('modal-fm-hlc');
+  fmEl('fm-hl-sub').textContent = fmBL(FM.hlT.boilerNo);
+  fmEl('fm-hl-date').value = '';
+  fmSetFile('hl', null); fmEl('fm-hl-err').textContent = '';
+  fmEl('fm-hl-prog-w').style.display = 'none';
+  var btn = fmEl('fm-hl-btn'); btn.disabled = false; btn.innerHTML = 'Save & Update';
+  fmEl('modal-fm-hl').classList.add('show');
+}
+function fmHlSubmit(){
+  var dv = fmEl('fm-hl-date').value, f = FM.files.hl;
+  if(!dv){ showToast('Masukkan tanggal laporan terlebih dahulu'); return; }
+  if(!f){ showToast('Pilih file laporan terlebih dahulu'); return; }
+  var btn = fmEl('fm-hl-btn'); btn.disabled = true; btn.innerHTML = 'Uploading...';
+  var pg = fmProgStart('fm-hl-prog');
+  function reset(){ pg.hide(); btn.disabled = false; btn.innerHTML = 'Save & Update'; }
+  fmReadB64(f, function(b64){
+    pg.set(90);
+    var T = FM.hlT;
+    google.script.run.withSuccessHandler(function(res){
+      pg.set(100);
+      if(fmOk(res)){
+        if(FM.app && FM.app.boilers[T.idx]) FM.app.boilers[T.idx].heatloss = dv;
+        fmSaveLast('heatloss', T.boilerNo, dv);
+        closeModal('modal-fm-hl'); reset();
+        fmShowOk('Laporan Heatloss', fmBL(T.boilerNo), dv);
+        fmDraw();
+      } else { reset(); showToast('❌ Gagal: ' + ((res && (res.message || res.error)) || 'Cek koneksi')); }
+    }).withFailureHandler(function(e){ reset(); showToast('❌ Error: ' + (e.message || 'Gagal terhubung ke server')); })
+    .submitHeatlossUpdate(JSON.stringify({
+      pabrik:FM.pabrik, boiler:fmBN(T.boilerNo), status:'Update', tanggal:dv,
+      fileBase64:b64, fileName:f.name, fileMime:f.type || 'application/octet-stream',
+      uploaderEmail:CURRENT_USER.email, uploaderName:CURRENT_USER.nama, folderId:FM_FOLDER_ID
+    }));
+  }, function(){ reset(); showToast('❌ File tidak terbaca.'); });
+}
+
+/* ---------- Excel heatloss: template + validasi ---------- */
+var HLT = {
+  title:'FORM MONITORING HEATLOSS BOILER', infoLabels:['Mill','Boiler','Merk Boiler','Tanggal'], headerRow:7,
+  headers:['No','Area','Posisi','Original Foto','Foto Thermal Awal','Keterangan','Feedback ENDV'],
+  firstDataRow:8, photoCols:[4,5], photoUntilArea:'Casing samping kanan'
+};
+var HL_COLS = ['A','B','C','D','E','F','G'];
+var HEATLOSS_FORM_ROWS = [
+  {no:1,area:'Casing depan',posisi:'Atas Kanan'},{no:2,area:'Casing depan',posisi:'Atas kiri'},
+  {no:3,area:'Casing depan',posisi:'Bawah Kanan'},{no:4,area:'Casing depan',posisi:'Bawah Kiri'},
+  {no:5,area:'Casing samping kanan',posisi:'Atas Kanan'},{no:6,area:'Casing samping kanan',posisi:'Atas kiri'},
+  {no:7,area:'Casing samping kanan',posisi:'Bawah Kanan'},{no:8,area:'Casing samping kanan',posisi:'Bawah Kiri'},
+  {no:9,area:'Casing samping kiri',posisi:'Atas Kanan'},{no:10,area:'Casing samping kiri',posisi:'Atas kiri'},
+  {no:11,area:'Casing samping kiri',posisi:'Bawah Kanan'},{no:12,area:'Casing samping kiri',posisi:'Bawah Kiri'},
+  {no:13,area:'Casing atas',posisi:'Atas Kanan'},{no:14,area:'Casing atas',posisi:'Atas kiri'},
+  {no:15,area:'Casing atas',posisi:'Bawah Kanan'},{no:16,area:'Casing atas',posisi:'Bawah Kiri'},
+  {no:17,area:'Casing Belakang',posisi:'belakang kanan'},{no:18,area:'Casing Belakang',posisi:'belakang kiri'},
+  {no:19,area:'Safety Velve',posisi:'Outlet safety valve'},{no:20,area:'Steam Trap',posisi:'Steam Trap #1'},
+  {no:21,area:'Main steam valve - turbin pipe',posisi:''}
+];
+function hlNorm(s){ return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase(); }
+function hlCellText(cell){
+  var v = cell.value;
+  if(v == null) return '';
+  if(typeof v === 'object'){
+    if(v.richText) return v.richText.map(function(t){ return t.text; }).join('');
+    if(v.result !== undefined) return String(v.result);
+    if(v.text !== undefined) return String(v.text);
+    if(v instanceof Date) return v.toISOString().split('T')[0];
+    if(v.error) return '';
+  }
+  return String(v);
+}
+function hlColLetter(n){ var s = ''; while(n > 0){ var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function hlPhotoLastNo(){
+  var last = 0;
+  HEATLOSS_FORM_ROWS.forEach(function(r){ if(hlNorm(r.area) === hlNorm(HLT.photoUntilArea)) last = Math.max(last, r.no); });
+  return last || HEATLOSS_FORM_ROWS.length;
+}
+
+async function fmHlTemplate(){
+  try{
+    if(typeof ExcelJS === 'undefined'){ showToast('Library Excel belum selesai loading, coba lagi'); return; }
+    showToast('Menyiapkan form Excel...', 1500);
+    var last = hlPhotoLastNo(), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Form Heatloss');
+    ws.columns = [{width:6},{width:32},{width:26},{width:32},{width:32},{width:30},{width:24}];
+    var thin = { style:'thin', color:{ argb:'FF333333' } }, border = { top:thin, left:thin, bottom:thin, right:thin };
+    ws.mergeCells('A1:G1');
+    var t = ws.getCell('A1'); t.value = HLT.title; t.font = { bold:true, size:14 }; t.alignment = { horizontal:'center', vertical:'middle' };
+    ws.getRow(1).height = 26;
+    HLT.infoLabels.forEach(function(lbl, i){
+      var r = 2 + i; ws.getCell(r, 1).value = lbl; ws.getCell(r, 1).font = { bold:true };
+      var v = ws.getCell(r, 2); v.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FFFFF9C4' } }; v.border = border;
+    });
+    HLT.headers.forEach(function(h, i){
+      var c = ws.getCell(HLT.headerRow, i + 1); c.value = h; c.font = { bold:true, color:{ argb:'FF132B15' } };
+      c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FFDFE8C0' } };
+      c.alignment = { horizontal:'center', vertical:'middle', wrapText:true }; c.border = border;
+    });
+    HEATLOSS_FORM_ROWS.forEach(function(r, i){
+      var rowNo = HLT.firstDataRow + i, need = r.no <= last;
+      ws.getRow(rowNo).height = need ? 90 : 24;
+      [r.no, r.area, r.posisi, '', '', '', ''].forEach(function(val, ci){
+        var c = ws.getCell(rowNo, ci + 1); c.value = val; c.border = border;
+        c.alignment = { horizontal:ci === 5 ? 'left' : 'center', vertical:'middle', wrapText:true };
+      });
+      if(!need) HLT.photoCols.forEach(function(col){ ws.getCell(rowNo, col).fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FFE5E7EB' } }; });
+    });
+    var start = 0;
+    for(var i = 1; i <= HEATLOSS_FORM_ROWS.length; i++){
+      var same = i < HEATLOSS_FORM_ROWS.length && HEATLOSS_FORM_ROWS[i].area === HEATLOSS_FORM_ROWS[start].area;
+      if(!same){ if(i - 1 > start) ws.mergeCells(HLT.firstDataRow + start, 2, HLT.firstDataRow + i - 1, 2); start = i; }
+    }
+    var buf = await wb.xlsx.writeBuffer(), bytes = new Uint8Array(buf), bin = '', CH = 0x8000;
+    for(var bi = 0; bi < bytes.length; bi += CH) bin += String.fromCharCode.apply(null, bytes.subarray(bi, bi + CH));
+    showToast('Menyimpan form ke server...', 4000);
+    google.script.run.withSuccessHandler(function(res){
+      if(res && res.success) fmDownloadPanel(res.fileId, 'Form_Heatloss.xlsx');
+      else showToast('❌ Gagal: ' + ((res && res.message) || 'Coba lagi'), 5000);
+    }).withFailureHandler(function(e){ showToast('❌ Error: ' + (e.message || 'Gagal terhubung'), 5000); })
+    .saveHeatlossTemplateXlsx(btoa(bin));
+  }catch(e){ console.error(e); showToast('❌ Gagal membuat form: ' + e.message); }
+}
+
+async function fmHlValidate(file, done){
+  try{
+    showToast('Memeriksa format Excel...', 2000);
+    var buf = await file.arrayBuffer(), wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    var ws = wb.worksheets[0];
+    if(!ws){ showToast('❌ File Excel kosong'); done(false); return; }
+    var imgCells = {};
+    try{
+      (ws.getImages() || []).forEach(function(im){
+        var r = im.range; if(!r || !r.tl) return;
+        var c0 = r.tl.col, r0 = r.tl.row, c1 = r.br ? r.br.col : c0, r1 = r.br ? r.br.row : r0;
+        imgCells[hlColLetter(Math.floor((c0 + c1) / 2) + 1) + (Math.floor((r0 + r1) / 2) + 1)] = true;
+      });
+    }catch(e){}
+    try{
+      var zip = await JSZip.loadAsync(buf);
+      var f = zip.file('xl/worksheets/sheet' + ws.id + '.xml') || zip.file('xl/worksheets/sheet1.xml');
+      if(f){ var xml = await f.async('string'), re = /<c\s[^>]*?r="([A-Z]+\d+)"[^>]*?\bvm="\d+"/g, m; while((m = re.exec(xml)) !== null) imgCells[m[1]] = true; }
+    }catch(e){}
+    var notes = {}, textMap = {};
+    function bad(a, msg, exp, act){ if(!notes[a]) notes[a] = { msg:msg, expected:exp || '', actual:act || '' }; }
+    var a1 = hlCellText(ws.getCell('A1')); textMap.A1 = a1;
+    if(hlNorm(a1) !== hlNorm(HLT.title)) bad('A1', 'Judul form tidak sesuai standar.', HLT.title, a1);
+    HLT.infoLabels.forEach(function(lbl, i){
+      var r = 2 + i, la = 'A' + r, va = 'B' + r, lt = hlCellText(ws.getCell(la)), vt = hlCellText(ws.getCell(va));
+      textMap[la] = lt; textMap[va] = vt;
+      if(hlNorm(lt) !== hlNorm(lbl)) bad(la, 'Label tidak sesuai standar.', lbl, lt);
+      if(!vt.trim()) bad(va, 'Data "' + lbl + '" belum diisi. Wajib diisi.');
+    });
+    HLT.headers.forEach(function(h, i){
+      var a = HL_COLS[i] + HLT.headerRow, tx = hlCellText(ws.getCell(a)); textMap[a] = tx;
+      if(hlNorm(tx) !== hlNorm(h)) bad(a, 'Judul kolom tidak sesuai standar.', h, tx);
+    });
+    var last = hlPhotoLastNo();
+    HEATLOSS_FORM_ROWS.forEach(function(r, i){
+      var row = HLT.firstDataRow + i, exp = [String(r.no), r.area, r.posisi], nm = ['No','Area','Posisi'];
+      for(var c = 0; c < 3; c++){
+        var a = HL_COLS[c] + row, tx = hlCellText(ws.getCell(a)); textMap[a] = tx;
+        if(exp[c] !== '' && hlNorm(tx) !== hlNorm(exp[c])) bad(a, nm[c] + ' tidak sesuai standar.', exp[c], tx);
+      }
+      HLT.photoCols.forEach(function(pc){
+        var a = HL_COLS[pc - 1] + row, tx = hlCellText(ws.getCell(a)).trim(), has = !!imgCells[a];
+        textMap[a] = has ? '__FOTO__' : tx;
+        if(r.no <= last && !has) bad(a, tx ? 'Sel berisi teks, bukan foto. Hapus teks lalu tempel foto di sel ini.' : 'Foto belum ada di sel ini. Tempel foto tepat di dalam sel.', '(berisi foto)', tx);
+      });
+      textMap['F' + row] = hlCellText(ws.getCell('F' + row)); textMap['G' + row] = hlCellText(ws.getCell('G' + row));
+    });
+    if(!Object.keys(notes).length){ showToast('✅ Format Excel sesuai'); done(true); return; }
+    fmHlvShow(notes, textMap); done(false);
+  }catch(e){ console.error(e); showToast('❌ Gagal membaca Excel: ' + e.message + ' (pastikan file .xlsx valid)', 5000); done(false); }
+}
+function fmHlvShow(notes, textMap){
+  window._fmNotes = notes;
+  fmEl('fm-hlv-sum').textContent = Object.keys(notes).length + ' sel perlu direvisi · ketuk sel merah untuk penjelasan';
+  var lastRow = HLT.firstDataRow + HEATLOSS_FORM_ROWS.length - 1, photoLast = HLT.firstDataRow + hlPhotoLastNo() - 1;
+  var base = 'border:1px solid #cbd5e1;padding:5px 7px;vertical-align:middle;';
+  function td(a, inner, st, span){
+    var b = !!notes[a];
+    return '<td' + (b ? ' class="bad" data-addr="' + a + '"' : '') + (span ? ' colspan="' + span + '"' : '') + ' style="' + base + (b ? 'text-align:center;' : (st || '')) + '">' + inner + '</td>';
+  }
+  var rn = 'background:#f1f5f9;border:1px solid #cbd5e1;text-align:center;font-weight:700;color:#64748b;';
+  var h = '<tr><td style="width:28px;' + rn + '"></td>' + HL_COLS.map(function(c){ return '<td style="' + rn + '">' + c + '</td>'; }).join('') + '</tr>';
+  for(var r = 1; r <= lastRow; r++){
+    if(r === 6) continue;
+    h += '<tr><td style="' + rn + '">' + r + '</td>';
+    if(r === 1) h += td('A1', fmE(textMap.A1 || ''), 'text-align:center;font-weight:800;font-size:13px;', 7);
+    else if(r <= 5){ h += td('A' + r, fmE(textMap['A' + r] || ''), 'font-weight:700;background:#f8fafc;'); h += td('B' + r, fmE(textMap['B' + r] || ''), 'background:#fffde7;', 6); }
+    else if(r === HLT.headerRow) HL_COLS.forEach(function(c){ h += td(c + r, fmE(textMap[c + r] || ''), 'background:#dfe8c0;color:#132b15;font-weight:700;text-align:center;'); });
+    else HL_COLS.forEach(function(c){
+      var a = c + r, tx = textMap[a], pc = (c === 'D' || c === 'E');
+      if(pc){
+        if(tx === '__FOTO__') h += td(a, '<span style="color:#15803d;font-weight:700;">📷 Foto</span>', 'background:#f0fdf4;text-align:center;');
+        else if(r <= photoLast) h += td(a, fmE(tx || '') || '✗ kosong');
+        else h += td(a, '<span style="color:#94a3b8;">—</span>', 'background:#f1f5f9;text-align:center;');
+      } else h += td(a, fmE(tx || ''), c === 'A' ? 'text-align:center;' : '');
+    });
+    h += '</tr>';
+  }
+  var g = fmEl('fm-hlv-grid'); g.innerHTML = '<tbody>' + h + '</tbody>';
+  g.onclick = function(e){ var t = e.target.closest('td[data-addr]'); if(t){ fmHlvTip(t); e.stopPropagation(); } else fmHlvTipHide(); };
+  g.onmouseover = function(e){ var t = e.target.closest('td[data-addr]'); if(t) fmHlvTip(t); };
+  g.onmouseleave = fmHlvTipHide;
+  fmEl('fm-hlv-scroll').onscroll = fmHlvTipHide;
+  fmFull('fm-hlv', true);
+  var first = g.querySelector('td[data-addr]');
+  if(first){ first.scrollIntoView({ block:'center', inline:'center' }); setTimeout(function(){ fmHlvTip(first); }, 400); }
+}
+function fmHlvTip(td){
+  var a = td.getAttribute('data-addr'), n = window._fmNotes && window._fmNotes[a]; if(!n) return;
+  var tip = fmEl('fm-hlv-tip');
+  tip.innerHTML = '<div style="font-weight:800;color:#92400e;margin-bottom:2px;">Sel ' + a + '</div><div>' + fmE(n.msg) + '</div>'
+    + (n.expected && n.expected.charAt(0) !== '(' ? '<div style="margin-top:4px;">Seharusnya: <b>' + fmE(n.expected) + '</b></div>' : '')
+    + (n.actual ? '<div>Isi sekarang: <i>' + fmE(n.actual) + '</i></div>' : '');
+  tip.style.display = 'block';
+  var r = td.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+  var left = Math.min(Math.max(8, r.left), window.innerWidth - tw - 8), top = r.bottom + 6;
+  if(top + th > window.innerHeight - 8) top = Math.max(8, r.top - th - 6);
+  tip.style.left = left + 'px'; tip.style.top = top + 'px';
+}
+function fmHlvTipHide(){ var t = fmEl('fm-hlv-tip'); if(t) t.style.display = 'none'; }
+function fmHlvClose(){ fmHlvTipHide(); fmFull('fm-hlv', false); }
+
+/* ---------- Form Monitoring Heatloss (isi langsung dari HP) ---------- */
+function fmHlChooseForm(){
+  closeModal('modal-fm-hlc');
+  var T = FM.hlT; FM.hlf = {}; FM.hlfPages = null;
+  fmEl('fm-hlf-sub').textContent = FM.pabrik + ' · ' + fmBL(T.boilerNo);
+  fmEl('fm-hlf-merk').value = ''; fmEl('fm-hlf-tgl').value = fmTodayISO();
+  var wrap = fmEl('fm-hlf-rows'); wrap.innerHTML = '';
+  HEATLOSS_FORM_ROWS.forEach(function(r){
+    var c = document.createElement('div'); c.className = 'fm-rcard';
+    c.innerHTML = '<div class="fm-rt">' + r.no + '. ' + fmE(r.area) + '</div><div class="fm-rs">' + fmE(r.posisi || '—') + '</div>'
+      + '<div class="fm-prow2"><div class="fm-pbox" id="fm-bo-' + r.no + '" onclick="fmEl(\'fm-io-' + r.no + '\').click()">📷 Original Foto</div>'
+      + '<div class="fm-pbox" id="fm-bt-' + r.no + '" onclick="fmEl(\'fm-it-' + r.no + '\').click()">🌡 Foto Thermal</div></div>'
+      + '<input type="file" accept="image/*" capture="environment" style="display:none" id="fm-io-' + r.no + '" onchange="fmHlfPhoto(' + r.no + ',\'fotoOriginal\',this)">'
+      + '<input type="file" accept="image/*" capture="environment" style="display:none" id="fm-it-' + r.no + '" onchange="fmHlfPhoto(' + r.no + ',\'fotoThermal\',this)">'
+      + '<textarea class="fm-ket" rows="2" placeholder="Keterangan..." onchange="fmHlfKet(' + r.no + ',this.value)"></textarea>';
+    wrap.appendChild(c);
+  });
+  fmFull('fm-hlf', true);
+  fmEl('fm-hlf').querySelector('.fm-fbody').scrollTop = 0;
+}
+function fmHlfClose(){ fmFull('fm-hlf', false); }
+function fmHlfKet(no, v){ (FM.hlf[no] = FM.hlf[no] || {}).keterangan = v; }
+function fmHlfPhoto(no, jenis, input){
+  var f = input.files[0]; if(!f) return;
+  showToast('Memuat foto...', 1500);
+  fmResize(f, 800, 0.7, function(u){
+    (FM.hlf[no] = FM.hlf[no] || {})[jenis] = u;
+    var b = fmEl((jenis === 'fotoOriginal' ? 'fm-bo-' : 'fm-bt-') + no);
+    if(b){ b.innerHTML = '<img src="' + u + '"><div class="rm" onclick="event.stopPropagation();fmHlfRm(' + no + ',\'' + jenis + '\')">✕</div>'; b.classList.remove('miss'); }
+    input.value = '';
+  }, function(){ showToast('⚠️ Foto gagal dimuat, coba lagi.', 3000); });
+}
+function fmHlfRm(no, jenis){
+  if(FM.hlf[no]) FM.hlf[no][jenis] = '';
+  var b = fmEl((jenis === 'fotoOriginal' ? 'fm-bo-' : 'fm-bt-') + no);
+  if(b) b.innerHTML = jenis === 'fotoOriginal' ? '📷 Original Foto' : '🌡 Foto Thermal';
+}
+function fmHlfRows(){
+  return HEATLOSS_FORM_ROWS.map(function(r){
+    var d = FM.hlf[r.no] || {};
+    return { no:r.no, area:r.area, posisi:r.posisi, fotoOriginal:d.fotoOriginal || '', fotoThermal:d.fotoThermal || '', keterangan:d.keterangan || '' };
+  });
+}
+function fmHlfMissing(){
+  var miss = [], last = hlPhotoLastNo();
+  HEATLOSS_FORM_ROWS.forEach(function(r){
+    var d = FM.hlf[r.no] || {};
+    var need = r.no <= last;
+    var bo = fmEl('fm-bo-' + r.no), bt = fmEl('fm-bt-' + r.no);
+    if(bo) bo.classList.toggle('miss', need && !d.fotoOriginal);
+    if(bt) bt.classList.toggle('miss', need && !d.fotoThermal);
+    if(need && (!d.fotoOriginal || !d.fotoThermal)) miss.push(r.no);
+  });
+  return miss;
+}
+
+/* pagination otomatis berdasarkan tinggi asli baris */
+function fmMm(mm){ return mm * 96 / 25.4; }
+function fmGroupRows(rows){
+  var g = [];
+  rows.forEach(function(r){ var l = g[g.length - 1]; if(l && l.area === r.area) l.items.push(r); else g.push({ area:r.area, items:[r] }); });
+  return g;
+}
+function fmRowTr(r, first, size){
+  return '<tr><td>' + r.no + '</td>' + (first ? '<td class="area" rowspan="' + size + '">' + fmE(r.area) + '</td>' : '')
+    + '<td>' + fmE(r.posisi || '') + '</td><td class="foto">' + (r.fotoOriginal ? '<img src="' + r.fotoOriginal + '">' : '-') + '</td>'
+    + '<td class="foto">' + (r.fotoThermal ? '<img src="' + r.fotoThermal + '">' : '-') + '</td><td class="ket">' + fmE(r.keterangan || '') + '</td><td class="ket"></td></tr>';
+}
+var FM_HL_COLG = '<colgroup><col class="c-no"><col class="c-area"><col class="c-pos"><col class="c-foto"><col class="c-foto"><col class="c-ket"><col class="c-fb"></colgroup>';
+var FM_HL_THEAD = '<thead><tr><th>No</th><th>Area</th><th>Posisi</th><th>Original Foto</th><th>Foto Thermal Awal</th><th>Keterangan</th><th>Feedback ENDV</th></tr></thead>';
+function fmHlHead(merk, tglFmt){
+  return '<h2>FORM MONITORING HEATLOSS BOILER</h2><div class="hdr"><div><b>Mill</b>: ' + fmE(FM.pabrik) + '</div><div><b>Boiler</b>: ' + fmE(FM.hlT.boilerNo)
+    + '</div><div><b>Merk Boiler</b>: ' + fmE(merk || '-') + '</div><div><b>Tanggal</b>: ' + fmE(tglFmt) + '</div></div>';
+}
+function fmHlfPaginate(merk, tglFmt, rows, cb){
+  var groups = fmGroupRows(rows), flat = [];
+  groups.forEach(function(g){ g.items.forEach(function(r, i){ flat.push({ r:r, first:i === 0, size:g.items.length }); }); });
+  var w = document.createElement('div');
+  w.className = 'fm-doc'; w.style.cssText = 'position:fixed;left:-99999px;top:0;width:' + fmMm(281) + 'px;padding:0;box-shadow:none;';
+  w.innerHTML = '<div id="fm-m-h">' + fmHlHead(merk, tglFmt) + '</div><table id="fm-m-t">' + FM_HL_COLG + FM_HL_THEAD + '<tbody>'
+    + flat.map(function(x){ return fmRowTr(x.r, x.first, x.size); }).join('') + '</tbody></table>';
+  document.body.appendChild(w);
+  var imgs = w.querySelectorAll('img'), pending = imgs.length;
+  function go(){
+    var hh = w.querySelector('#fm-m-h').offsetHeight + 16, th = w.querySelector('#fm-m-t thead').offsetHeight;
+    var hs = [].map.call(w.querySelectorAll('#fm-m-t tbody tr'), function(tr){ return tr.offsetHeight; });
+    var budget = fmMm(194) * 0.94 - hh - th, units = [], k = 0;
+    groups.forEach(function(g){ var h = 0; for(var i = 0; i < g.items.length; i++){ h += hs[k]; k++; } units.push({ g:g, h:h }); });
+    var pages = [], cur = [], ch = 0;
+    units.forEach(function(u){ if(cur.length && ch + u.h > budget){ pages.push(cur); cur = []; ch = 0; } cur.push(u.g); ch += u.h; });
+    if(cur.length) pages.push(cur);
+    document.body.removeChild(w); cb(pages);
+  }
+  if(!pending) go();
+  else [].forEach.call(imgs, function(im){ if(im.complete){ if(--pending === 0) go(); } else im.onload = im.onerror = function(){ if(--pending === 0) go(); }; });
+}
+function fmHlfPagedHtml(merk, tglFmt, pages){
+  var head = fmHlHead(merk, tglFmt), h = '';
+  pages.forEach(function(pg, pi){
+    var body = '';
+    pg.forEach(function(g){ g.items.forEach(function(r, i){ body += fmRowTr(r, i === 0, g.items.length); }); });
+    h += '<div class="pg">' + head + (pi > 0 ? '<div class="cont">Halaman ' + (pi + 1) + ' dari ' + pages.length + '</div>' : '')
+      + '<table>' + FM_HL_COLG + FM_HL_THEAD + '<tbody>' + body + '</tbody></table></div>';
+  });
+  return h;
+}
+function fmHlfBreaks(pages){
+  var b = []; pages.forEach(function(pg){ if(pg.length && pg[0].items.length) b.push(pg[0].items[0].no); }); return b;
+}
+function fmHlfPreview(){
+  var tgl = fmEl('fm-hlf-tgl').value;
+  if(!tgl){ showToast('Masukkan tanggal monitoring'); return; }
+  showToast('Menyiapkan preview...', 2000);
+  var merk = fmEl('fm-hlf-merk').value.trim(), tf = fmDate(tgl);
+  fmHlfPaginate(merk, tf, fmHlfRows(), function(pages){
+    FM.hlfPages = pages;
+    fmEl('fm-hlf-doc').innerHTML = fmHlfPagedHtml(merk, tf, pages);
+    fmFull('fm-hlf-prev', true);
+  });
+}
+function fmHlfPdf(){
+  var tgl = fmEl('fm-hlf-tgl').value;
+  if(!tgl){ showToast('Masukkan tanggal monitoring'); return; }
+  var btn = fmEl('fm-hlf-pdfbtn'); btn.disabled = true; btn.textContent = 'Generating PDF...';
+  showToast('Generating PDF di server, mohon tunggu...', 6000);
+  google.script.run.withSuccessHandler(function(res){
+    btn.disabled = false; btn.textContent = '⬇ Download PDF';
+    if(res && res.success){ fmDownloadPanel(res.fileId, 'Form_Monitoring_Heatloss.pdf'); }
+    else showToast('❌ Gagal: ' + ((res && res.message) || 'Coba lagi'));
+  }).withFailureHandler(function(e){ btn.disabled = false; btn.textContent = '⬇ Download PDF'; showToast('❌ Error: ' + (e.message || 'Gagal terhubung')); })
+  .generateHeatlossFormPdf(JSON.stringify({
+    pabrik:FM.pabrik, boiler:FM.hlT.boilerNo, merk:fmEl('fm-hlf-merk').value.trim(), tanggal:tgl, rows:fmHlfRows(),
+    pageBreaks:FM.hlfPages ? fmHlfBreaks(FM.hlfPages) : []
+  }));
+}
+function fmHlfSubmit(){
+  var merk = fmEl('fm-hlf-merk').value.trim(), tgl = fmEl('fm-hlf-tgl').value;
+  if(!tgl){ showToast('Masukkan tanggal monitoring'); return; }
+  var miss = fmHlfMissing();
+  if(miss.length){
+    fmFull('fm-hlf-prev', false); fmFull('fm-hlf', true);
+    showToast('⚠️ Titik 1–' + hlPhotoLastNo() + ' wajib ada foto Original & Thermal. Belum lengkap: baris ' + miss.join(', '), 5000);
+    var fb = fmEl('fm-bo-' + miss[0]) || fmEl('fm-bt-' + miss[0]); if(fb) fb.scrollIntoView({ behavior:'smooth', block:'center' });
+    return;
+  }
+  var rows = fmHlfRows(), btns = [fmEl('fm-hlf-sub1'), fmEl('fm-hlf-sub2')];
+  btns.forEach(function(b){ b.disabled = true; b.textContent = 'Saving...'; });
+  showToast('Mengupload laporan, mohon tunggu...', 6000);
+  function reset(){ btns.forEach(function(b){ b.disabled = false; b.textContent = '💾 Submit'; }); }
+  function send(breaks){
+    var T = FM.hlT;
+    google.script.run.withSuccessHandler(function(res){
+      reset();
+      if(res && res.success){
+        if(FM.app && FM.app.boilers[T.idx]) FM.app.boilers[T.idx].heatloss = tgl;
+        fmSaveLast('heatloss', T.boilerNo, tgl);
+        fmFull('fm-hlf-prev', false); fmFull('fm-hlf', false);
+        fmShowOk('Laporan Heatloss (Form)', fmBL(T.boilerNo), tgl); fmDraw();
+      } else showToast('❌ Gagal: ' + ((res && res.message) || 'Coba lagi'));
+    }).withFailureHandler(function(e){ reset(); showToast('❌ Error: ' + (e.message || 'Gagal terhubung')); })
+    .submitHeatlossFormReport(JSON.stringify({ pabrik:FM.pabrik, boiler:T.boilerNo, merk:merk, tanggal:tgl, rows:rows, pageBreaks:breaks, uploaderEmail:CURRENT_USER.email }));
+  }
+  if(FM.hlfPages) send(fmHlfBreaks(FM.hlfPages));
+  else fmHlfPaginate(merk, fmDate(tgl), rows, function(pages){ send(fmHlfBreaks(pages)); });
+}
+
+/* ================= TAB RIKSA UJI ================= */
+function fmRkHtml(){
+  var valid = (FM.riksa || []).filter(function(r){ return r && r.tanggal && String(r.tanggal).trim() !== ''; });
+  var h = '<div class="fm-sec">Sertifikat Riksa Uji · Masa Berlaku 2 Tahun</div>';
+  if(!valid.length) return h + '<div class="empty-state">Tidak ada data riksa uji untuk unit ini.</div>';
+  valid.forEach(function(r, i){
+    var s = fmRkStat(r.tanggal), cls = s.expired ? 'bad' : (s.days !== null && s.days <= 30 ? 'warn' : '');
+    h += '<div class="fm-bcard"><div class="fm-top"><div><div class="fm-bt">' + fmE(r.nama) + '</div><div class="fm-bs">Tgl Sertifikat: ' + fmDate(r.tanggal) + '</div></div>'
+      + '<span class="status-pill ' + s.cls + '">' + fmE(s.label) + '</span></div>'
+      + '<div class="fm-grid2"><div><div class="fm-k">Berlaku s/d</div><div class="fm-v ' + cls + '">' + (s.expiry ? fmDate(s.expiry.toISOString()) : '—') + '</div></div>'
+      + '<div><div class="fm-k">Sisa Waktu</div><div class="fm-v ' + cls + '">' + (s.expired ? 'Kadaluarsa' : (s.days !== null ? s.days + ' hari' : '—')) + '</div></div></div>'
+      + '<button class="btn" onclick="fmRkOpen(' + i + ')">' + (s.expired ? 'Perbarui Segera' : 'Update Riksa Uji') + '</button></div>';
+  });
+  return h;
+}
+function fmRkOpen(i){
+  var valid = (FM.riksa || []).filter(function(r){ return r && r.tanggal && String(r.tanggal).trim() !== ''; });
+  var r = valid[i]; if(!r) return;
+  var num = fmBN(r.nama);
+  if(!fmWarnRecent('riksa', num, r.nama + ' · Unit ' + FM.pabrik)) return;
+  FM.rkT = { nama:r.nama, num:num };
+  fmEl('fm-rk-sub').textContent = r.nama;
+  fmEl('fm-rk-date').value = '';
+  fmSetFile('rk', null); fmEl('fm-rk-err').textContent = '';
+  fmEl('fm-rk-prog-w').style.display = 'none';
+  var btn = fmEl('fm-rk-btn'); btn.disabled = false; btn.innerHTML = 'Save & Update';
+  fmEl('modal-fm-rk').classList.add('show');
+}
+function fmRkSubmit(){
+  var dv = fmEl('fm-rk-date').value, f = FM.files.rk;
+  if(!dv){ showToast('Masukkan tanggal sertifikat riksa uji'); return; }
+  if(!f){ showToast('Pilih file sertifikat terlebih dahulu'); return; }
+  var btn = fmEl('fm-rk-btn'); btn.disabled = true; btn.innerHTML = 'Uploading...';
+  var pg = fmProgStart('fm-rk-prog');
+  function reset(){ pg.hide(); btn.disabled = false; btn.innerHTML = 'Save & Update'; }
+  fmReadB64(f, function(b64){
+    pg.set(90);
+    var T = FM.rkT;
+    google.script.run.withSuccessHandler(function(res){
+      pg.set(100);
+      if(fmOk(res)){
+        fmSaveLast('riksa', T.num, dv);
+        closeModal('modal-fm-rk'); reset();
+        fmShowOk('Sertifikat Riksa Uji', T.nama, dv);
+        google.script.run.withSuccessHandler(function(d){ FM.riksa = d || []; if(CURRENT_TAB === 'fm') fmDraw(); }).getRiksaDetail(FM.pabrik);
+      } else { reset(); showToast('❌ Gagal: ' + ((res && (res.message || res.error)) || 'Cek koneksi')); }
+    }).withFailureHandler(function(e){ reset(); showToast('❌ Error: ' + (e.message || 'Gagal terhubung ke server')); })
+    .submitRiksaUpdate(JSON.stringify({
+      pabrik:FM.pabrik, boiler:T.num, status:'Update', tanggal:dv,
+      fileBase64:b64, fileName:f.name, fileMime:f.type || 'application/octet-stream',
+      uploaderEmail:CURRENT_USER.email, uploaderName:CURRENT_USER.nama, folderId:FM_FOLDER_ID
+    }));
+  }, function(){ reset(); showToast('❌ File tidak terbaca.'); });
+}
+
+/* ================= TAB SIMULASI ================= */
+var SIM_CONDITIONS = ['2nd Low Kondisi Pompa Tidak Beroperasi / Mati','2nd Low Kondisi Pompa Beroperasi / Hidup','Tube atau Pipa Bocor / Pecah','Sambungan Nozzle Retak/Pecah/Bocor','Kebakaran, Huru-Hara/Kerusuhan dan Gempa Bumi','Kondisi First Low Water Level cenderung menjadi 2nd Low Water Level'];
+var SIM_KONDISI_LANGKAH = {
+  '2nd Low Kondisi Pompa Tidak Beroperasi / Mati': ['Tutup penuh main steam stop valve pada steam drum untuk mengisolasi boiler.','Stop pembakaran boiler dan tarik keluar seluruh bahan bakar dari dapur boiler.','Tutup penuh isolating valve & stop/check valve air umpan pada steam drum.','Pastikan feedwater pump yang sudah off tidak dinyalakan kembali sebelum ada izin Mill Manager.','Jaga semua pintu dapur & damper fan terbuka penuh selama 24 jam untuk pendinginan alami.','Informasikan kejadian kepada Mill Manager segera setelah kejadian terjadi.'],
+  '2nd Low Kondisi Pompa Beroperasi / Hidup': ['Tutup penuh main steam stop valve pada steam drum untuk mengisolasi boiler.','Stop pembakaran boiler dan tarik keluar seluruh bahan bakar dari dapur boiler.','Pastikan isolating valve & stop/check valve air umpan pada steam drum tetap terbuka.','Periksa level air pada gauge glass dan bandingkan dengan controller; feedwater pump tetap mengisi hingga level normal lalu dimatikan.','Jika selisih pembacaan gauge glass & controller > 5%, lakukan pemeriksaan lebih lanjut.'],
+  'Tube atau Pipa Bocor / Pecah': ['Tutup penuh main steam stop valve pada steam drum untuk mengisolasi boiler.','Stop pembakaran boiler dan tarik keluar seluruh bahan bakar dari dapur boiler.','Pastikan isolating valve & stop/check valve air umpan pada steam drum dalam kondisi terbuka.','Operasikan terus feedwater pump untuk menjaga level air normal sampai boiler cukup dingin.','PC wajib hadir dalam pemeriksaan/investigasi penyebab kebocoran atau pecahnya tube.','Mill Manager berkoordinasi dengan PC & VPM untuk tindakan perbaikan lanjutan.'],
+  'Sambungan Nozzle Retak/Pecah/Bocor': ['Tutup penuh main steam stop valve, tetap buka isolating valve agar air umpan terjaga setengah level gauge glass.','Turunkan tekanan boiler hingga 0 barg dengan membuka safety valve & vent valve, feedwater pump tetap menyala.','Stop pembakaran boiler dan tarik keluar seluruh bahan bakar dari dapur boiler.','Jaga pintu dapur & damper fan terbuka penuh untuk pendinginan alami.','Lakukan pemeriksaan visual retak pada nozzle & bagian bertekanan lain, dokumentasikan dengan foto, laporkan ke VPM.','Lakukan uji hidrostatik & NDT (PT/MT) sebelum boiler dioperasikan kembali.'],
+  'Kebakaran, Huru-Hara/Kerusuhan dan Gempa Bumi': ['Tutup penuh main steam stop valve untuk mengisolasi boiler.','Stop pembakaran boiler dan tarik keluar seluruh bahan bakar dari dapur boiler.','Turunkan tekanan boiler serendah mungkin (buka safety valve & vent valve) sambil menjaga level air di high level.','Setelah tekanan rendah, tutup penuh isolating valve & stop/check valve air umpan, lalu stop feedwater pump.','Jaga pintu dapur & damper fan terbuka penuh untuk pendinginan alami.','Mill Manager segera melapor ke PC & VPM; lakukan pemeriksaan visual & uji hidrostatik sebelum boiler dioperasikan kembali.'],
+  'Kondisi First Low Water Level cenderung menjadi 2nd Low Water Level': ['Lakukan pengamatan air secara visual pada gauge glass.','Hidupkan feedwater pump cadangan & pastikan isolating valve modulating control valve terbuka penuh.','Buka by-pass valve modulating control valve secara manual untuk menaikkan flowrate air umpan.','Tetap hidupkan feedwater pump cadangan hingga level air mencapai normal.','Jika kedua feedwater pump sudah beroperasi namun tetap trip menuju 2nd low, lakukan prosedur Stop Total Boiler.']
+};
+var SIM_PESERTA = ['PC','Mill Manager','Asisten Kepala','Asisten Mekanik','Asisten Grading','Asisten Lab','Asisten Listrik','Asisten Proses','Asisten SPO','Operator Boiler','Pembantu Operator Boiler','Mandor','Operator Engine Room'];
+var SIM_TUGAS_INTRO = [
+  'Operator-1 harus berperan sebagai koordinator tugas-tugas semua Operator-2/Pembantu Operator dalam latihan Stop Total Boiler Dalam Keadaan Darurat Boiler.',
+  'Setiap Operator-1, Operator-2 dan Pembantu Operator pada masing-masing shift harus telah mempunyai tugas di dalam latihan keadaan darurat tersebut sehingga masing-masing personil mengetahui tugas dan tanggung jawab di dalam keadaan darurat boiler.'
+];
+var SIM_TUGAS_TANGGUNG_JAWAB = [
+  { judul:'Penutupan Penuh Main Steam Stop Valve', poin:['Operator-2 menutup penuh main steam stop valve, dengan satu orang sebagai cadangan apabila operator yang ditugaskan tidak hadir.','Catatan: Kunci F untuk membuka main steam stop valve harus tersedia satu buah dekat dengan main steam stop valve di masing-masing boiler.'] },
+  { judul:'Penarikan Keluar Semua Sisa Bahan Pembakaran dari Dapur Boiler', poin:['Pembantu Operator pada boiler tersebut dan Pembantu Operator dari boiler lain atau operator dari stasiun yang berdekatan melakukan penarikan keluar bahan pembakaran dari dapur boiler.','Catatan: Paling sedikit dua personel Operator dan/atau Pembantu Operator harus berada dan menjaga di unit boiler lainnya, dan mematikan boiler tersebut jika diperlukan.','Setelah melakukan tugas pada poin i di atas, Operator-2 membantu menarik keluar bahan bakar dari boiler.'] },
+  { judul:'Menjaga Panel Control Boiler', poin:['Operator-1 menjaga panel control boiler dan tetap membiarkan feedwater pump beroperasi bila kondisi listrik tetap menyala.','Feedwater pump tidak boleh dihidupkan kembali jika sebelumnya listrik padam (black-out) dan listrik kembali menyala, dengan satu orang sebagai cadangan apabila operator yang ditugaskan tidak hadir.'] },
+  { judul:'Pencegahan Safety Valve Menyembur', poin:['Menugaskan Pembantu Operator untuk tugas pencegahan safety valve menyembur (blowing), setelah bahan pembakaran ditarik keluar dari dapur boiler, dengan cara membuka vent valve untuk menurunkan tekanan di bawah tekanan kerja boiler.','Operator-1 harus memastikan bahwa pintu dapur boiler dan damper ID fan tetap dibuka untuk mendinginkan dapur, sehingga mencegah kenaikan tekanan boiler.'] }
+];
+
+function fmSmHtml(){
+  var d = FM.dar || {}, h = '<div class="fm-top" style="margin:4px 2px 8px;"><div class="fm-sec" style="margin:0;">Status Pelaksanaan Simulasi</div>'
+    + '<button class="status-pill close" style="border:none;cursor:pointer;" onclick="fmSimChoice()">✎ Update</button></div><div class="fm-shift">';
+  [1, 2].forEach(function(n){
+    var tgl = n === 1 ? d.shift1 : d.shift2, dl = fmSimDays(tgl), red = !tgl || !String(tgl).trim() || (dl !== null && dl < 0);
+    var val = !tgl || !String(tgl).trim() ? 'Belum Dilakukan' : (dl !== null && dl < 0 ? 'Expired' : 'Sudah Melakukan');
+    var sub = !tgl || !String(tgl).trim() ? 'Belum ada catatan' : fmDate(tgl) + (dl !== null && dl >= 0 ? ' · Sisa ' + dl + 'h' : ' · Sudah berakhir');
+    h += '<div class="fm-bcard" style="margin:0;' + (red ? 'border:2px solid #d64545;' : 'border:2px solid #e1e8cf;') + '"><div class="fm-k" style="color:' + (red ? '#b42318' : 'var(--muted)') + ';">SHIFT ' + n + '</div>'
+      + '<div class="fm-bt" style="margin-top:6px;color:' + (red ? '#b42318' : 'var(--green-dark)') + ';">' + val + '</div><div class="fm-bs">' + sub + '</div></div>';
+  });
+  h += '</div>';
+
+  var pend = FM.pend || [];
+  if(pend.length){
+    h += '<div class="fm-sec">Menunggu Upload BA Bertanda Tangan (' + pend.length + ')</div>';
+    pend.forEach(function(x){
+      h += '<div class="fm-pend"><div><b>Shift ' + fmE(x.shift) + '</b> · ' + fmDate(x.tanggal) + '</div><small>Diisi oleh: ' + fmE(x.uploaderName || '—') + ' · ' + fmE(x.timestamp || '') + '</small>'
+        + '<button class="btn gold" style="margin:0;" onclick="fmSignedOpen(\'' + fmE(x.pendingId) + '\',' + Number(x.shift) + ',\'' + fmE(x.tanggal) + '\')">Upload BA</button></div>';
+    });
+  }
+
+  function listHtml(items, fallback, okLbl, badLbl){
+    var arr = items && items.length ? items : fallback.map(function(n){ return { nama:n, tanggal:'', isActive:false }; });
+    return '<div class="fm-bcard" style="padding:4px 14px;">' + arr.map(function(it){
+      var act = it.isActive, exp = it.tanggal && !it.isActive, dl = fmSimDays(it.tanggal);
+      var sub = act && it.tanggal ? '<div class="fm-sd" style="color:var(--green);">📅 ' + fmDate(it.tanggal) + (dl !== null ? ' · sisa ' + fmShort(dl) : '') + '</div>'
+        : (exp ? '<div class="fm-sd" style="color:#b42318;">⏰ ' + fmDate(it.tanggal) + ' · Sudah expired</div>' : '');
+      return '<div class="fm-srow"><div class="fm-sbox' + (act ? ' ok' : '') + '">' + (act ? '✓' : '') + '</div><div style="flex:1;min-width:0;"><div class="fm-sn">' + fmE(it.nama) + '</div>' + sub + '</div>'
+        + '<span class="status-pill ' + (act ? 'close' : (exp ? 'reject' : 'open')) + '">' + (act ? okLbl : (exp ? 'Expired' : 'Belum')) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  h += '<div class="fm-sec">Kondisi Keadaan Darurat</div>' + listHtml(d.kondisiItems, SIM_CONDITIONS, 'Selesai')
+    + '<div class="fm-sec">Peserta Simulasi</div>' + listHtml(d.pesertaItems, SIM_PESERTA, 'Hadir');
+  return h;
+}
+function fmSimChoice(){ FM.simPre = null; fmEl('modal-fm-simc').classList.add('show'); }
+function fmSimChooseUpload(){ closeModal('modal-fm-simc'); fmSimOpen('upload'); }
+function fmSimChooseForm(){ closeModal('modal-fm-simc'); fmSimOpen('form'); }
+function fmSimOpen(mode){
+  FM.sim = { mode:mode, shift:0 }; FM.baPhotos = []; fmSetFile('ba', null);
+  fmEl('fm-sim-title').textContent = mode === 'form' ? 'Isi Form Laporan Simulasi' : 'Upload Berita Acara';
+  fmEl('fm-sim-unit').textContent = FM.pabrik;
+  fmEl('fm-sim-upblock').style.display = mode === 'form' ? 'none' : '';
+  fmEl('fm-sim-fotoblock').style.display = mode === 'form' ? '' : 'none';
+  fmEl('fm-sim-prevbtn').style.display = mode === 'form' ? '' : 'none';
+  fmEl('fm-sim-body').style.display = 'none';
+  fmEl('fm-sim-date').value = '';
+  fmEl('fm-ba-prog-w').style.display = 'none';
+  fmEl('fm-sim-grid').innerHTML = '';
+  var d = FM.dar || {};
+  [1, 2].forEach(function(n){
+    var b = fmEl('fm-shbtn-' + n); b.classList.remove('on');
+    fmEl('fm-shtgl-' + n).textContent = (n === 1 ? d.shift1 : d.shift2) ? fmDate(n === 1 ? d.shift1 : d.shift2) : 'Belum ada';
+  });
+  var sb = fmEl('fm-sim-save'); sb.disabled = false; sb.textContent = mode === 'form' ? 'Save' : 'Save Berita Acara';
+  fmBaPhotosRender();
+  fmEl('modal-fm-sim').classList.add('show');
+}
+function fmSimSelect(n){
+  FM.sim.shift = n;
+  [1, 2].forEach(function(k){ fmEl('fm-shbtn-' + k).classList.toggle('on', k === n); });
+  var d = FM.dar || {};
+  fmEl('fm-sim-date').value = (n === 1 ? d.shift1 : d.shift2) || '';
+  fmEl('fm-cond-list').innerHTML = SIM_CONDITIONS.map(function(k, i){
+    return '<label class="fm-chk"><input type="checkbox" data-cond="' + fmE(k) + '" onchange="this.parentNode.classList.toggle(\'on\',this.checked)"><span>' + fmE(k) + '</span></label>';
+  }).join('');
+  fmEl('fm-pes-list').innerHTML = SIM_PESERTA.map(function(k){
+    return '<label class="fm-chk"><input type="checkbox" data-pes="' + fmE(k) + '" onchange="this.parentNode.classList.toggle(\'on\',this.checked)"><span>' + fmE(k) + '</span></label>';
+  }).join('');
+  fmSetFile('ba', null);
+  fmEl('fm-sim-body').style.display = 'block';
+}
+function fmSimCollect(needFile){
+  if(!FM.sim.shift){ showToast('⚠️ Pilih Shift 1 atau Shift 2 terlebih dahulu'); return null; }
+  var tgl = fmEl('fm-sim-date').value;
+  if(!tgl){ showToast('⚠️ Masukkan tanggal pelaksanaan simulasi'); return null; }
+  var kond = [].map.call(fmEl('fm-cond-list').querySelectorAll('input:checked'), function(i){ return i.getAttribute('data-cond'); });
+  if(!kond.length){ showToast('⚠️ Pilih minimal satu kondisi yang disimulasikan'); return null; }
+  var pes = [].map.call(fmEl('fm-pes-list').querySelectorAll('input'), function(i){ return i.checked; });
+  var pesL = [].filter.call(fmEl('fm-pes-list').querySelectorAll('input:checked'), function(){ return true; }).map(function(i){ return i.getAttribute('data-pes'); });
+  return { tgl:tgl, kond:kond, pes:pes, pesL:pesL };
+}
+function fmSimSubmit(){
+  var c = fmSimCollect(); if(!c) return;
+  if(FM.sim.mode !== 'form' && !FM.files.ba){ showToast('⚠️ Upload file Berita Acara terlebih dahulu'); return; }
+  var btn = fmEl('fm-sim-save'), orig = btn.textContent; btn.disabled = true; btn.textContent = 'Uploading...';
+  var pg = fmProgStart('fm-ba-prog');
+  function reset(){ pg.hide(); btn.disabled = false; btn.textContent = orig; }
+  var pending = (FM.sim.mode === 'form' && !FM.files.ba);
+  function send(b64, name, mime){
+    pg.set(90);
+    var shift = FM.sim.shift;
+    google.script.run.withSuccessHandler(function(res){
+      pg.set(100); reset();
+      if(res && res.success){
+        closeModal('modal-fm-sim');
+        if(pending){
+          showToast('✅ Data tersimpan. Menunggu upload Berita Acara yang sudah ditandatangani.', 5000);
+          google.script.run.withSuccessHandler(function(d){ FM.pend = d || []; if(CURRENT_TAB === 'fm') fmDraw(); }).getPendingSimulasiReviews(FM.pabrik);
+        } else {
+          showToast('✅ Shift ' + shift + ' berhasil disimpan!', 3500);
+          google.script.run.withSuccessHandler(function(d){ FM.dar = d || {}; if(CURRENT_TAB === 'fm') fmDraw(); }).getShiftDarurat(FM.pabrik);
+        }
+      } else showToast('❌ Gagal: ' + ((res && res.message) || 'Coba lagi'));
+    }).withFailureHandler(function(e){ reset(); showToast('❌ Error: ' + (e.message || 'Gagal terhubung ke server')); })
+    [pending ? 'submitSimulasiFormPending' : 'submitSimulasiUpdate']({
+      pabrik:FM.pabrik, tanggal:c.tgl, shift:shift, kondisiLabels:c.kond, peserta:c.pes,
+      fileBase64:b64 || '', fileName:name || '', fileMime:mime || 'application/pdf',
+      uploaderEmail:CURRENT_USER.email, uploaderName:CURRENT_USER.nama
+    });
+  }
+  if(FM.files.ba) fmReadB64(FM.files.ba, function(b64){ send(b64, FM.files.ba.name, FM.files.ba.type); }, function(){ reset(); showToast('❌ File tidak bisa dibaca.'); });
+  else send('', '', '');
+}
+
+/* foto dokumentasi BA */
+function fmBaPhotoAdd(input){
+  var f = input.files[0]; if(!f) return;
+  showToast('Memuat foto...', 1500);
+  fmResize(f, 1000, 0.75, function(u){ FM.baPhotos.push(u); fmBaPhotosRender(); input.value = ''; }, function(){ showToast('⚠️ Foto gagal dimuat.', 3000); input.value = ''; });
+}
+function fmBaPhotoRm(i){ FM.baPhotos.splice(i, 1); fmBaPhotosRender(); }
+function fmBaPhotosRender(){
+  var g = fmEl('fm-ba-photos'); if(!g) return;
+  g.innerHTML = FM.baPhotos.map(function(s, i){ return '<div class="fm-pbox" style="cursor:default;"><img src="' + s + '"><div class="rm" onclick="fmBaPhotoRm(' + i + ')">✕</div></div>'; }).join('');
+}
+
+/* Berita Acara: blok -> pagination -> preview */
+function fmBaTgl(s){ try{ return new Date(s).toLocaleDateString('id-ID', { weekday:'long', day:'numeric', month:'long', year:'numeric' }); }catch(e){ return s; } }
+function fmBaKop(){ return '<div><div class="ttl">Berita Acara</div><div class="ttl" style="margin-bottom:0;">Simulasi Keadaan Darurat Boiler</div><div class="sub">Sesuai IK Keadaan Darurat Boiler - IK/SMART/MCMD/I/TM-PMKS/15</div></div>'; }
+function fmBaBlocks(tgl, kond, pes){
+  var unit = FM.pabrik, shift = FM.sim.shift, tl = fmBaTgl(tgl), B = [];
+  B.push('<table class="info"><tr><td class="l">Unit / Pabrik</td><td>: ' + fmE(unit) + '</td></tr><tr><td class="l">Shift</td><td>: Shift ' + shift + '</td></tr><tr><td class="l">Tanggal Pelaksanaan</td><td>: ' + fmDate(tgl) + '</td></tr></table>'
+    + '<p class="intro">Pada hari ini, <b>' + fmE(tl) + '</b>, telah dilaksanakan Simulasi Keadaan Darurat Boiler pada unit <b>' + fmE(unit) + '</b> Shift <b>' + shift + '</b>, dengan rincian sebagai berikut:</p><p class="sh" style="margin-top:0;">Kondisi Keadaan Darurat yang Disimulasikan</p>');
+  kond.forEach(function(k, ki){
+    var l = SIM_KONDISI_LANGKAH[k] || [];
+    B.push('<div class="kb"><p class="kt">' + (ki + 1) + '. ' + fmE(k) + '</p>' + (l.length ? '<ol>' + l.map(function(x){ return '<li>' + fmE(x) + '</li>'; }).join('') + '</ol>' : '')
+      + '<p class="kk">Seluruh langkah di atas telah disosialisasikan kepada peserta dan dilaksanakan sesuai dengan tugas dan tanggung jawab masing-masing personel, mengacu pada IK Keadaan Darurat Boiler - IK/SMART/MCMD/I/TM-PMKS/15.</p></div>');
+  });
+  B.push('<p class="sh">Tugas dan Tanggung Jawab</p><p style="font-size:10px;color:#64748b;margin:-4px 0 10px;font-style:italic;">Sesuai IK Keadaan Darurat Boiler - IK/SMART/MCMD/I/TM-PMKS/15, Bagian 3.c</p><div class="ti">' + SIM_TUGAS_INTRO.map(function(t){ return '<p>' + fmE(t) + '</p>'; }).join('') + '</div>');
+  SIM_TUGAS_TANGGUNG_JAWAB.forEach(function(s, si){
+    B.push('<div class="ts"><p class="tst">' + (['i','ii','iii','iv','v','vi'][si] || (si + 1)) + '. ' + fmE(s.judul) + '</p><ol>' + s.poin.map(function(p){ return '<li>' + fmE(p) + '</li>'; }).join('') + '</ol></div>');
+  });
+  if(FM.baPhotos.length){
+    for(var i = 0; i < FM.baPhotos.length; i += 2){
+      B.push((i === 0 ? '<p class="sh">Lampiran Dokumentasi</p>' : '') + '<div class="pgrid">' + FM.baPhotos.slice(i, i + 2).map(function(s){ return '<div class="pfr"><img src="' + s + '"></div>'; }).join('') + '</div>');
+    }
+  }
+  B.push('<p class="sh">Daftar Peserta</p><table class="ps"><thead><tr><th>No</th><th>Jabatan</th><th>Nama</th><th>Tanda Tangan</th></tr></thead><tbody>'
+    + pes.map(function(j, i){ return '<tr><td class="no">' + (i + 1) + '</td><td class="jb">' + fmE(j) + '</td><td></td><td class="sg"></td></tr>'; }).join('') + '</tbody></table>');
+  B.push('<p class="clo">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dipergunakan sebagaimana mestinya.</p><div class="sgb">'
+    + '<div class="sgx"><div>Dibuat oleh,</div><div class="sgl">' + fmE(CURRENT_USER.nama || '—') + '</div></div>'
+    + '<div class="sgx"><div>Mengetahui,</div><div class="sgl">Mill Manager</div></div><div class="sgx"><div>Mengetahui,</div><div class="sgl">PC</div></div></div>');
+  return B;
+}
+function fmBaPaginate(blocks, cb){
+  var w = document.createElement('div');
+  w.className = 'fm-ba'; w.style.cssText = 'position:fixed;left:-99999px;top:0;width:' + fmMm(196) + 'px;box-shadow:none;';
+  w.innerHTML = '<div id="fm-bam-k">' + fmBaKop() + '</div><div id="fm-bam-b">' + blocks.map(function(b){ return '<div>' + b + '</div>'; }).join('') + '</div>';
+  document.body.appendChild(w);
+  var imgs = w.querySelectorAll('img'), pending = imgs.length;
+  function go(){
+    var kop = w.querySelector('#fm-bam-k').offsetHeight + 12;
+    var hs = [].map.call(w.querySelector('#fm-bam-b').children, function(c){ return c.offsetHeight; });
+    var budget = fmMm(297 - 24) * 0.90 - kop, pages = [], cur = [], ch = 0;
+    blocks.forEach(function(b, i){ var h = hs[i] || 0; if(cur.length && ch + h > budget){ pages.push(cur); cur = []; ch = 0; } cur.push(b); ch += h; });
+    if(cur.length) pages.push(cur);
+    document.body.removeChild(w); cb(pages);
+  }
+  if(!pending) go();
+  else [].forEach.call(imgs, function(im){ if(im.complete){ if(--pending === 0) go(); } else im.onload = im.onerror = function(){ if(--pending === 0) go(); }; });
+}
+function fmBaPreview(){
+  var c = fmSimCollect(); if(!c) return;
+  if(!c.pesL.length){ showToast('⚠️ Pilih minimal satu peserta simulasi'); return; }
+  showToast('Menyiapkan preview...', 2000);
+  fmBaPaginate(fmBaBlocks(c.tgl, c.kond, c.pesL), function(pages){
+    fmEl('fm-ba-doc').innerHTML = pages.map(function(p, i){
+      return '<div class="pg">' + fmBaKop() + (i > 0 ? '<div class="cont">Halaman ' + (i + 1) + ' dari ' + pages.length + '</div>' : '') + p.join('') + '</div>';
+    }).join('');
+    fmFull('fm-ba-prev', true);
+  });
+}
+function fmBaPdf(){
+  var c = fmSimCollect(); if(!c) return;
+  var btn = fmEl('fm-ba-pdfbtn'); btn.disabled = true; btn.textContent = 'Generating PDF...';
+  showToast('Generating PDF di server, mohon tunggu...', 6000);
+  google.script.run.withSuccessHandler(function(res){
+    btn.disabled = false; btn.textContent = '⬇ Save sebagai PDF';
+    if(res && res.success) fmDownloadPanel(res.fileId, 'Berita_Acara_Simulasi.pdf');
+    else showToast('❌ Gagal: ' + ((res && res.message) || 'Coba lagi'));
+  }).withFailureHandler(function(e){ btn.disabled = false; btn.textContent = '⬇ Save sebagai PDF'; showToast('❌ Error: ' + (e.message || 'Gagal terhubung')); })
+  .generateBaSimulasiPdf(JSON.stringify({ pabrik:FM.pabrik, shift:FM.sim.shift, tanggal:c.tgl, kondisiLabels:c.kond, peserta:c.pesL, uploaderName:CURRENT_USER.nama, fotos:FM.baPhotos }));
+}
+
+/* upload BA bertanda tangan (finalisasi pending) */
+function fmSignedOpen(pid, shift, tgl){
+  FM.signed = { pid:pid, shift:shift, tgl:tgl };
+  fmEl('fm-sg-sub').textContent = 'Shift ' + shift + ' · ' + fmDate(tgl) + ' · ' + FM.pabrik;
+  fmSetFile('sg', null); fmEl('fm-sg-err').textContent = '';
+  fmEl('fm-sg-prog-w').style.display = 'none';
+  var b = fmEl('fm-sg-btn'); b.disabled = false; b.textContent = 'Upload & Selesaikan';
+  fmEl('modal-fm-sg').classList.add('show');
+}
+function fmSignedSubmit(){
+  var f = FM.files.sg; if(!f){ showToast('⚠️ Pilih file BA bertanda tangan terlebih dahulu'); return; }
+  var btn = fmEl('fm-sg-btn'); btn.disabled = true; btn.textContent = 'Uploading...';
+  var pg = fmProgStart('fm-sg-prog');
+  function reset(){ pg.hide(); btn.disabled = false; btn.textContent = 'Upload & Selesaikan'; }
+  fmReadB64(f, function(b64){
+    pg.set(90);
+    google.script.run.withSuccessHandler(function(res){
+      pg.set(100); reset();
+      if(res && res.success){
+        showToast('✅ BA bertanda tangan terupload. Data simulasi terupdate!', 4000);
+        closeModal('modal-fm-sg');
+        fmLoadSimOnly();
+      } else showToast('❌ Gagal: ' + ((res && res.message) || 'Coba lagi'));
+    }).withFailureHandler(function(e){ reset(); showToast('❌ Error: ' + (e.message || 'Gagal terhubung ke server')); })
+    .submitSimulasiSignedUpload({ pendingId:FM.signed.pid, fileBase64:b64, fileName:f.name, fileMime:f.type || 'application/pdf', uploaderEmail:CURRENT_USER.email, uploaderName:CURRENT_USER.nama });
+  }, function(){ reset(); showToast('❌ Gagal membaca file.'); });
+}
+function fmLoadSimOnly(){
+  var left = 2;
+  function done(){ if(--left === 0 && CURRENT_TAB === 'fm') fmDraw(); }
+  google.script.run.withSuccessHandler(function(d){ FM.dar = d || {}; done(); }).withFailureHandler(done).getShiftDarurat(FM.pabrik);
+  google.script.run.withSuccessHandler(function(d){ FM.pend = d || []; done(); }).withFailureHandler(done).getPendingSimulasiReviews(FM.pabrik);
+}
+
+/* ================= DOM modal & layar penuh (disisipkan sekali) ================= */
+function fmMo(id, title, subId, body){
+  return '<div class="modal-overlay" id="' + id + '"><div class="modal"><div class="modal-handle"></div><div class="modal-head"><div><h3>' + title + '</h3>'
+    + (subId ? '<div id="' + subId + '" style="font-size:12px;color:var(--muted);margin-top:2px;"></div>' : '') + '</div>'
+    + '<button class="modal-close" onclick="closeModal(\'' + id + '\')">✕</button></div><div class="modal-body">' + body + '</div></div></div>';
+}
+function fmInject(){
+  if(FM.injected) return;
+  FM.injected = true;
+  var h = '';
+
+  h += fmMo('modal-fm-hlc', 'Update Heatloss', 'fm-hlc-sub',
+    '<button class="fm-choice" onclick="fmHlChooseUpload()"><div class="ic">📎</div><div><b>Upload Laporan</b><small>Upload file PDF/Excel laporan yang sudah jadi</small></div></button>'
+    + '<button class="fm-choice" onclick="fmHlChooseForm()"><div class="ic">📝</div><div><b>Isi Form Monitoring</b><small>Upload foto per titik langsung dari HP</small></div></button>');
+
+  h += fmMo('modal-fm-hl', 'Update Heatloss', 'fm-hl-sub',
+    '<div class="field"><label>Tanggal Laporan Heatloss Terbaru</label><input type="date" id="fm-hl-date"></div>'
+    + '<div class="field"><label>Upload File Laporan (PDF / XLSX, maks 10 MB)</label>' + fmDropHtml('hl', '.pdf,.xls,.xlsx', 'Klik untuk pilih file', 'PDF atau XLSX · Maks 10 MB') + '</div>'
+    + '<button class="btn outline" style="margin:0 0 4px;" onclick="fmHlTemplate()">' + MI.download + 'Download form Excel standar (agar upload tidak ditolak)</button>'
+    + fmProgHtml('fm-hl-prog', 'Uploading file...')
+    + '<button class="btn" id="fm-hl-btn" style="margin-top:12px;" onclick="fmHlSubmit()">Save & Update</button>');
+
+  h += fmMo('modal-fm-rk', 'Update Riksa Uji', 'fm-rk-sub',
+    '<div class="field"><label>Tanggal Sertifikat Riksa Uji Terbaru</label><input type="date" id="fm-rk-date"><div style="font-size:11px;color:var(--muted);margin-top:5px;">Masa berlaku dihitung 2 tahun dari tanggal ini</div></div>'
+    + '<div class="field"><label>Upload File Sertifikat (PDF / XLS, maks 10 MB)</label>' + fmDropHtml('rk', '.pdf,.xls,.xlsx', 'Klik untuk pilih file', 'PDF atau XLS/XLSX · Maks 10 MB') + '</div>'
+    + fmProgHtml('fm-rk-prog', 'Uploading file...')
+    + '<button class="btn" id="fm-rk-btn" onclick="fmRkSubmit()">Save & Update</button>');
+
+  h += fmMo('modal-fm-simc', 'Update Simulasi Darurat', '',
+    '<button class="fm-choice" onclick="fmSimChooseUpload()"><div class="ic">📎</div><div><b>Upload Berita Acara</b><small>Upload file BA yang sudah jadi (PDF/Excel)</small></div></button>'
+    + '<button class="fm-choice" onclick="fmSimChooseForm()"><div class="ic">📝</div><div><b>Isi Form Laporan Langsung</b><small>Isi kondisi, peserta & foto — BA otomatis dibuat aplikasi</small></div></button>');
+
+  h += fmMo('modal-fm-sim', '<span id="fm-sim-title">Update Simulasi Darurat</span>', 'fm-sim-unit',
+    '<div class="fm-sec" style="margin-top:0;">Pilih Shift yang Diupdate</div><div class="fm-shift">'
+    + '<button class="fm-shbtn" id="fm-shbtn-1" onclick="fmSimSelect(1)">SHIFT 1<small id="fm-shtgl-1"></small></button>'
+    + '<button class="fm-shbtn" id="fm-shbtn-2" onclick="fmSimSelect(2)">SHIFT 2<small id="fm-shtgl-2"></small></button></div>'
+    + '<div id="fm-sim-body" style="display:none;">'
+    + '<div class="field"><label>Tanggal Pelaksanaan</label><input type="date" id="fm-sim-date"></div>'
+    + '<div id="fm-sim-upblock"><div class="field"><label>Upload Berita Acara (BA) — Wajib</label>' + fmDropHtml('ba', '.pdf,.xls,.xlsx', 'Klik untuk pilih file BA', 'PDF atau XLS/XLSX · Maks 10 MB') + '</div>' + fmProgHtml('fm-ba-prog', 'Uploading BA...') + '</div>'
+    + '<div class="fm-sec">Kondisi yang Disimulasikan</div><div class="fm-list" id="fm-cond-list"></div>'
+    + '<div class="fm-sec">Peserta Simulasi</div><div class="fm-list" id="fm-pes-list"></div>'
+    + '<div id="fm-sim-fotoblock"><div class="fm-sec">Foto Dokumentasi (opsional)</div>'
+    + '<div style="font-size:11px;color:var(--muted);margin-bottom:8px;">Tekan tombol berulang kali untuk menambah foto satu per satu. Tampil di lampiran Berita Acara.</div>'
+    + '<div id="fm-ba-photos" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;"></div>'
+    + '<button class="btn outline" style="margin:0;" onclick="fmEl(\'fm-ba-photo-in\').click()">+ Tambah Foto Dokumentasi</button>'
+    + '<input type="file" id="fm-ba-photo-in" accept="image/*" style="display:none" onchange="fmBaPhotoAdd(this)"></div>'
+    + '<div style="display:flex;gap:10px;margin-top:16px;"><button class="btn outline" id="fm-sim-prevbtn" style="margin:0;flex:1;" onclick="fmBaPreview()">Preview BA</button>'
+    + '<button class="btn" id="fm-sim-save" style="margin:0;flex:1;" onclick="fmSimSubmit()">Save</button></div></div>');
+
+  h += fmMo('modal-fm-sg', 'Upload BA Bertanda Tangan', 'fm-sg-sub',
+    '<div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Upload hasil scan/foto Berita Acara yang sudah ditandatangani (PDF, JPG, atau PNG · Maks 10 MB)</div>'
+    + fmDropHtml('sg', '.pdf,.jpg,.jpeg,.png', 'Klik untuk pilih file BA bertanda tangan', 'PDF, JPG, atau PNG · Maks 10 MB')
+    + fmProgHtml('fm-sg-prog', 'Uploading...') + '<button class="btn" id="fm-sg-btn" style="margin-top:10px;" onclick="fmSignedSubmit()">Upload & Selesaikan</button>');
+
+  h += fmMo('modal-fm-ok', 'File Berhasil Di-upload!', '',
+    '<p style="font-size:13px;color:var(--muted);line-height:1.6;margin:0 0 14px;">Laporan Anda telah diterima dan sedang <b style="color:var(--green-dark);">menunggu proses review</b> oleh Tim Boiler Inspection.</p>'
+    + '<div class="fm-bcard" style="background:#f6f8ee;">'
+    + '<div class="ios-ls-row"><span>Tipe</span><b id="fm-ok-tipe">—</b></div><div class="ios-ls-row"><span>Unit</span><b id="fm-ok-unit">—</b></div>'
+    + '<div class="ios-ls-row"><span>Boiler</span><b id="fm-ok-boiler">—</b></div><div class="ios-ls-row"><span>Tanggal</span><b id="fm-ok-tgl">—</b></div>'
+    + '<div class="ios-ls-row"><span>Status</span><span class="status-pill on-progress">Menunggu Review</span></div></div>'
+    + '<button class="btn" onclick="closeModal(\'modal-fm-ok\')">Oke, Mengerti</button>');
+
+  /* form monitoring heatloss */
+  h += '<div class="fm-full" id="fm-hlf"><div class="fm-fhead"><div><b>Form Monitoring Heatloss</b><small id="fm-hlf-sub">—</small></div><button class="cl" onclick="fmHlfClose()">&times;</button></div>'
+    + '<div class="fm-fbody"><div class="fm-rcard"><div class="fm-rt" style="margin-bottom:8px;">Data Header</div>'
+    + '<div class="field"><label>Merk Boiler</label><input type="text" id="fm-hlf-merk" placeholder="Contoh: Takuma"></div>'
+    + '<div class="field" style="margin-bottom:0;"><label>Tanggal Monitoring</label><input type="date" id="fm-hlf-tgl"></div></div><div id="fm-hlf-rows"></div></div>'
+    + '<div class="fm-ffoot"><button class="btn outline" style="flex:1;" onclick="fmHlfPreview()">👁 Preview</button><button class="btn" id="fm-hlf-sub1" style="flex:1;" onclick="fmHlfSubmit()">💾 Submit</button></div></div>';
+
+  h += '<div class="fm-full fm-prev" id="fm-hlf-prev"><div class="fm-fhead"><button onclick="fmFull(\'fm-hlf-prev\',false)" style="background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">← Kembali</button>'
+    + '<div style="display:flex;gap:8px;"><button id="fm-hlf-pdfbtn" onclick="fmHlfPdf()" style="background:var(--cream);border:none;color:var(--green-dark);border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">⬇ Download PDF</button>'
+    + '<button id="fm-hlf-sub2" onclick="fmHlfSubmit()" style="background:var(--gold);border:none;color:#132b15;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">💾 Submit</button></div></div>'
+    + '<div class="fm-pscroll"><div class="fm-doc" id="fm-hlf-doc"></div></div></div>';
+
+  h += '<div class="fm-full fm-prev" id="fm-ba-prev" style="z-index:9600;"><div class="fm-fhead"><button onclick="fmFull(\'fm-ba-prev\',false)" style="background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">← Kembali</button>'
+    + '<button id="fm-ba-pdfbtn" onclick="fmBaPdf()" style="background:var(--cream);border:none;color:var(--green-dark);border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">⬇ Save sebagai PDF</button></div>'
+    + '<div class="fm-pscroll"><div class="fm-ba" id="fm-ba-doc"></div></div></div>';
+
+  h += '<div class="fm-full" id="fm-hlv" style="z-index:9800;background:#fff;"><div class="fm-fhead" style="background:#b42318;"><div><b>Format Excel Tidak Sesuai</b><small id="fm-hlv-sum"></small></div><button class="cl" onclick="fmHlvClose()">&times;</button></div>'
+    + '<div id="fm-hlv-scroll" class="fm-fbody" style="background:#f8fafc;" onclick="if(!event.target.closest(\'td[data-addr]\'))fmHlvTipHide()"><table id="fm-hlv-grid" style="border-collapse:collapse;min-width:820px;font-size:11px;background:#fff;"></table></div>'
+    + '<div class="fm-ffoot"><button class="btn" style="flex:1;" onclick="fmHlTemplate()">Download Form Standar</button><button class="btn outline" style="flex:1;" onclick="fmHlvClose()">Tutup</button></div></div>'
+    + '<div id="fm-hlv-tip"></div>';
+
+  document.body.insertAdjacentHTML('beforeend', h);
+}
+</script>
 </body>
-</html>
+</html>s
