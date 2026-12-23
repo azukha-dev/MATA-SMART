@@ -61,7 +61,7 @@
     return new Promise(function(res, rej){
       var low = (fn === 'getImagesBatch' || fn === 'getImageBase64');   // foto selalu paling belakang
       var job = { fn: fn, args: args, res: res, rej: rej };
-      if(fn === 'getIsvData'){ run(job); return; }   // jalur khusus: langsung kirim, tidak antre
+      if(fn === 'getIsvData' || fn === 'getDashboardNotifications'){ run(job); return; }   // jalur khusus: langsung kirim, tidak antre
       (low ? lo : hi).push(job);
       next();
     });
@@ -2032,10 +2032,14 @@ function _isFast(k){ return FAST_KEY.test(k); }
 
 function cacheHas(key){
   var e = window._dataCache[key] || _pGet(key);
-  if(!e || !e.ts) return false;
-  var age = Date.now() - e.ts;
-  return _isFast(key) ? age < FAST_TTL_MS : age < CACHE_STALE_MS;
+  return !!(e && e.ts && Date.now() - e.ts < CACHE_STALE_MS);
 }
+
+var SLOW_KEY = /^(utilitas|heatloss|riksauji|simulasi|assessment|wtp|yearlyTrend_)/;
+function _refreshMs(k){ return k === 'notif' ? 10000 : (SLOW_KEY.test(k) ? 300000 : 30000); }
+window._viewSeq = 0;
+window._staleAt = 0;
+try{ window._staleAt = Number(localStorage.getItem('mata_stale') || 0); }catch(e){}
 
 function _revalidate(key, fetchFn, ok, bad){
   var f = window._inflight[key];
@@ -2059,18 +2063,28 @@ function _revalidate(key, fetchFn, ok, bad){
   });
 }
 
-/** fetchFn menerima (successCb, errorCb). Segar -> langsung pakai. Basi -> pakai dulu, perbarui di belakang layar. */
+/** Cache langsung tampil. Data dicek di belakang layar, digambar ulang HANYA jika berubah. */
 function cachedCall(cacheKey, fetchFn, onSuccess, onError){
-  var now = Date.now(), fast = _isFast(cacheKey);
-  var mem = window._dataCache[cacheKey];
-  if(!mem){
-    var p = _pGet(cacheKey);
-    if(p && p.ts && (now - p.ts) < CACHE_STALE_MS){ mem = window._dataCache[cacheKey] = p; }
+  var mem = window._dataCache[cacheKey] || _pGet(cacheKey);
+  if(!mem || !mem.ts || Date.now() - mem.ts >= CACHE_STALE_MS){
+    _revalidate(cacheKey, fetchFn, onSuccess, onError); return;
   }
-  if(mem && (now - mem.ts) < (fast ? FAST_TTL_MS : CACHE_TTL_MS)){ onSuccess(mem.data); return; }
-  if(mem && !fast){ onSuccess(mem.data); _revalidate(cacheKey, fetchFn, null, null); return; }
-  // key Lapor: data basi TIDAK dipakai, langsung ambil baru
-  _revalidate(cacheKey, fetchFn, onSuccess, onError);
+  window._dataCache[cacheKey] = mem;
+  var lama = JSON.stringify(mem.data);
+  var perlu = mem.ts <= window._staleAt || Date.now() - mem.ts >= _refreshMs(cacheKey);
+  onSuccess(mem.data);
+  if(!perlu) return;
+
+  var view = window._viewSeq;
+  _revalidate(cacheKey, fetchFn, function(res){
+    if(!res || res.success === false || res.status === 'error') return;
+    if(view !== window._viewSeq || JSON.stringify(res) === lama) return;
+    var a = document.activeElement;
+    if(a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return;   // jangan ganggu yang sedang mengetik
+    var y = window.scrollY;
+    onSuccess(res);
+    window.scrollTo(0, y);
+  }, null);
 }
 
 /** Muat semua data tab lain di belakang layar, supaya pindah tab langsung tampil */
@@ -2124,11 +2138,11 @@ function safeChart(canvasId, config){
  * supaya halaman berikutnya mengambil data terbaru, bukan cache lama. */
 function invalidateCache(){
   window._cacheGen++;
-  window._dataCache = {};
   window._inflight = {};
-  _pClearAll();
+  window._staleAt = Date.now();   // cache tetap ada, hanya ditandai perlu dicek
+  try{ localStorage.setItem('mata_stale', window._staleAt); }catch(e){}
   clearTimeout(window._prefTimer);
-  window._prefTimer = setTimeout(prefetchAll, 1500);   // isi ulang cache di belakang layar
+  window._prefTimer = setTimeout(prefetchAll, 1500);
 }
 
 /* ============ STATE ============ */
@@ -2433,6 +2447,9 @@ function enterApp(){
   document.getElementById('topbar-role').innerText = (CURRENT_USER.posisi ? CURRENT_USER.posisi + ' - ' : '') + pabrikLabel;
   checkAssistantAppreciation();
   isvPreload();
+  if(['PSM','ISV','SUSTAINABILITY'].indexOf(CURRENT_USER.role) === -1){
+    cachedCall('notif', fetchNotif, function(){}, function(){});
+  }
   setTimeout(prefetchAll, 3500);   // setelah dashboard tampil, muat Lapor + Monitoring di belakang layar
 
   try {
@@ -3353,8 +3370,10 @@ function renderDashboardPabrikView(){
         pcLoadedCount++;
         if (res.success && res.items && res.items.length) {
           window._pcVisitData[pabrik] = res.items;
+        } else {
+          delete window._pcVisitData[pabrik];
         }
-        if (pcLoadedCount === pabrikKeys.length) {
+        if (pcLoadedCount >= pabrikKeys.length) {
           renderAllPCVisitSections(pabrikKeys);
         }
       });
@@ -3368,8 +3387,10 @@ function renderDashboardPabrikView(){
         vpmCeoLoadedCount++;
         if (res.success && res.items && res.items.length) {
           window._vpmCeoVisitData[pabrik] = res.items;
+        } else {
+          delete window._vpmCeoVisitData[pabrik];
         }
-        if (vpmCeoLoadedCount === pabrikKeys.length) {
+        if (vpmCeoLoadedCount >= pabrikKeys.length) {
           renderVPMCEOButtonArea(pabrikKeys);
         }
       });
@@ -3889,117 +3910,48 @@ function renderMonthlyReminderBanner(notifArea){
   notifArea.innerHTML = html + notifArea.innerHTML;
 }
 
+function fetchNotif(ok, bad){
+  google.script.run.withSuccessHandler(ok).withFailureHandler(bad).getDashboardNotifications(CURRENT_USER.email);
+}
+
 function loadDashboardNotifications(){
-  const notifArea = document.getElementById('notif-area');
-  if (!notifArea) return;
-  if (CURRENT_USER.role === 'PSM') return; // PSM read-only: tidak perlu notifikasi aksi
+  var na = document.getElementById('notif-area');
+  if(!na || CURRENT_USER.role === 'PSM') return;
+  if(!document.getElementById('notif-server')){
+    renderMonthlyReminderBanner(na);
+    na.insertAdjacentHTML('beforeend', '<div id="notif-server"></div>');
+  }
+  cachedCall('notif', fetchNotif, drawNotif, function(e){ console.error(e); });
+}
 
-  // Reminder bulanan tanggal 10-14 (compile laporan tgl 15 ke CEO)
-  renderMonthlyReminderBanner(notifArea);
-
-  // Alert upload Paperless: Asisten Listrik (harian), Manager/PC (Senin)
-  cachedCall('plUploadAlert', (cb, cbErr) => google.script.run.withSuccessHandler(cb).withFailureHandler(cbErr).getPaperlessUploadAlert(CURRENT_USER.email), res => {
-    if (!res || !res.success || !res.items || !res.items.length) return;
-    const na = document.getElementById('notif-area');
-    if (!na) return;
-    const title = res.mode === 'weekly'
-      ? 'Rekap Senin: Paperless belum di-upload'
-      : 'Paperless belum di-upload — segera upload';
-    let detail = '';
-    res.items.forEach(it => {
-      detail += '<p class="notif-sub"><b>' + it.pabrik + ' · ' + it.label + ':</b> ' + it.missing.join(', ') + '</p>';
-    });
-    na.insertAdjacentHTML('afterbegin',
-      '<div class="notif-banner critical" onclick="goTo(\'eForm\')" style="cursor:pointer;">'
-      + '<span class="notif-icon">' + MI.bell + '</span><div class="notif-body">'
-      + '<p class="notif-title">' + title + '</p>' + detail
-      + '<p class="notif-sub">Klik untuk buka eForm → Paperless.</p></div></div>');
-  });
-
-  if (CURRENT_USER.role === 'ADMIN') {
-    cachedCall('pendingReviewsAdmin', (cb, cbErr) => google.script.run.withSuccessHandler(cb).withFailureHandler(cbErr).getPendingReviewsForAdmin(CURRENT_USER.email), res => {
-      if (!res.success || !res.items.length) return;
-      let html = '<div class="notif-banner warn" onclick="openPendingReviewModal()" style="cursor:pointer;">'
-        + '<span class="notif-icon">🔔</span>'
-        + '<div class="notif-body">'
-        + '<p class="notif-title">' + res.items.length + ' Follow Up menunggu review Anda</p>'
-        + '<p class="notif-sub">Klik untuk lihat detail follow up, foto, dan approve.</p>'
-        + '</div></div>';
-      notifArea.innerHTML = html + notifArea.innerHTML;
-    });
-    // Notifikasi heatmap utk admin DIHAPUS — akses lewat tombol "Lihat Heatmap Menunggu Review" di kartu Heatmap
+function drawNotif(r){
+  var slot = document.getElementById('notif-server');
+  if(!slot || !r || !r.success) return;
+  var h = '';
+  function banner(cls, icon, title, sub, js){
+    h += '<div class="notif-banner ' + cls + '"' + (js ? ' style="cursor:pointer;" onclick="' + js + '"' : '') + '>'
+      + '<span class="notif-icon">' + icon + '</span><div class="notif-body">'
+      + '<p class="notif-title">' + title + '</p>' + sub + '</div></div>';
+  }
+  function sub(t){ return '<p class="notif-sub">' + t + '</p>'; }
+  function perJenis(o){
+    return Object.keys(o).map(function(j){
+      return sub(JENIS_META[j].icon + ' ' + JENIS_META[j].label + ' (' + o[j].count + '): hubungi ' + o[j].pic);
+    }).join('');
   }
 
-  // Notifikasi Lapor!!! — TIDAK untuk role ADMIN (admin tidak punya kewenangan di Lapor!!!)
-  if (CURRENT_USER.role !== 'ADMIN') {
-    cachedCall('laporList', (cb, cbErr) => google.script.run.withSuccessHandler(cb).withFailureHandler(cbErr).getLaporList(CURRENT_USER.email), res => {
-      if (!res.success) return;
-      const needsPIC = res.items.filter(i => i.needsPIC);
-      const myAssignment = res.items.filter(i => i.isMyAssignment);
-      const needsReview = res.items.filter(i => i.needsReview);
-      let html = '';
-      if(needsPIC.length){
-        html += '<div class="notif-banner warn" onclick="goTo(\'lapor\')" style="cursor:pointer;">'
-          + '<span class="notif-icon">📣</span><div class="notif-body">'
-          + '<p class="notif-title">' + needsPIC.length + ' Laporan baru perlu ditunjuk PIC</p>'
-          + '<p class="notif-sub">Klik untuk buka tab Lapor!!! dan tunjuk PIC.</p></div></div>';
-      }
-      if(myAssignment.length){
-        html += '<div class="notif-banner warn" onclick="openMyPICListModal()" style="cursor:pointer;">'
-          + '<span class="notif-icon">📌</span><div class="notif-body">'
-          + '<p class="notif-title">' + myAssignment.length + ' Laporan ditugaskan ke Anda</p>'
-          + '<p class="notif-sub">Klik untuk lihat daftar &amp; isi follow up.</p></div></div>';
-      }
-      if(needsReview.length){
-        html += '<div class="notif-banner warn" onclick="goTo(\'lapor\')" style="cursor:pointer;">'
-          + '<span class="notif-icon">👀</span><div class="notif-body">'
-          + '<p class="notif-title">' + needsReview.length + ' Laporan menunggu review Anda</p>'
-          + '<p class="notif-sub">Klik untuk review &amp; approve.</p></div></div>';
-      }
-      if(html) notifArea.innerHTML = html + notifArea.innerHTML;
-    });
+  if(r.rejected && r.rejected.count) banner('critical', '❌', r.rejected.count + ' Follow Up Anda ditolak — perlu diperbaiki', perJenis(r.rejected.perJenis), "goTo('monitoring')");
+  if(r.heatmap) banner('critical', '🚨', r.heatmap + ' Heatmap perlu perhatian Anda', sub('Klik untuk lihat detail &amp; berikan komentar.'), 'openHeatmapListModal()');
+  if(r.upload) banner('critical', MI.bell, r.upload.mode === 'weekly' ? 'Rekap Senin: Paperless belum di-upload' : 'Paperless belum di-upload — segera upload',
+    r.upload.items.map(function(i){ return sub('<b>' + i.pabrik + ' · ' + i.label + ':</b> ' + i.missing.join(', ')); }).join(''), "goTo('eForm')");
+  if(r.pending) banner('warn', '🔔', r.pending + ' Follow Up menunggu review Anda', sub('Klik untuk lihat detail dan approve.'), 'openPendingReviewModal()');
+  if(r.lapor){
+    if(r.lapor.pic) banner('warn', '📣', r.lapor.pic + ' Laporan baru perlu ditunjuk PIC', sub('Klik untuk buka Lapor!!!'), "goTo('lapor')");
+    if(r.lapor.mine) banner('warn', '📌', r.lapor.mine + ' Laporan ditugaskan ke Anda', sub('Klik untuk isi follow up.'), 'openMyPICListModal()');
+    if(r.lapor.review) banner('warn', '👀', r.lapor.review + ' Laporan menunggu review Anda', sub('Klik untuk review &amp; approve.'), "goTo('lapor')");
   }
-
-  if (CURRENT_USER.role === 'KUYM' || CURRENT_USER.role === 'JLMM') {
-    cachedCall('myPendingReviewCount', (cb, cbErr) => google.script.run.withSuccessHandler(cb).withFailureHandler(cbErr).getMyPendingReviewCount(CURRENT_USER.email, CURRENT_USER.pabrik), res => {
-      if (!res.success || !res.count) return;
-      let html = '<div class="notif-banner info">'
-        + '<span class="notif-icon">⏳</span>'
-        + '<div class="notif-body">'
-        + '<p class="notif-title">' + res.count + ' Follow Up Anda sedang direview</p>';
-      Object.keys(res.perJenis).forEach(jenis => {
-        const d = res.perJenis[jenis];
-        html += '<p class="notif-sub">' + JENIS_META[jenis].icon + ' ' + JENIS_META[jenis].label + ' (' + d.count + '): hubungi ' + d.pic + '</p>';
-      });
-      html += '</div></div>';
-      notifArea.innerHTML = html + notifArea.innerHTML;
-    });
-
-    cachedCall('heatmapForUser', (cb, cbErr) => google.script.run.withSuccessHandler(cb).withFailureHandler(cbErr).getHeatmapForUser(CURRENT_USER.email), res => {
-      if (!res.success || !res.items.length) return;
-      let html = '<div class="notif-banner critical" onclick="openHeatmapListModal()" style="cursor:pointer;">'
-        + '<span class="notif-icon">🚨</span>'
-        + '<div class="notif-body">'
-        + '<p class="notif-title">' + res.items.length + ' Heatmap perlu perhatian Anda</p>'
-        + '<p class="notif-sub">Klik untuk lihat detail &amp; berikan komentar/progress.</p>'
-        + '</div></div>';
-      notifArea.innerHTML = html + notifArea.innerHTML;
-    });
-
-    cachedCall('myRejectedFindingsSummary', (cb, cbErr) => google.script.run.withSuccessHandler(cb).withFailureHandler(cbErr).getMyRejectedFindingsSummary(CURRENT_USER.email, CURRENT_USER.pabrik), res => {
-      if (!res.success || !res.count) return;
-      let html = '<div class="notif-banner critical" onclick="goTo(\'monitoring\')" style="cursor:pointer;">'
-        + '<span class="notif-icon">❌</span>'
-        + '<div class="notif-body">'
-        + '<p class="notif-title">' + res.count + ' Follow Up Anda ditolak — perlu diperbaiki</p>';
-      Object.keys(res.perJenis).forEach(jenis => {
-        const d = res.perJenis[jenis];
-        html += '<p class="notif-sub">' + JENIS_META[jenis].icon + ' ' + JENIS_META[jenis].label + ' (' + d.count + '): hubungi ' + d.pic + '</p>';
-      });
-      html += '</div></div>';
-      notifArea.innerHTML = html + notifArea.innerHTML;
-    });
-  }
+  if(r.review && r.review.count) banner('info', '⏳', r.review.count + ' Follow Up Anda sedang direview', perJenis(r.review.perJenis), '');
+  slot.innerHTML = h;
 }
 
 function openBreakdownModal(statusFilter, title){
@@ -4271,8 +4223,10 @@ function openMonitoringList(jenis){
 
 function renderFindingList(items, pabrik, jenis, canEdit, canApprove, showAllStatus){
   const area = document.getElementById('content-area');
-  const backHtml = area.innerHTML.split('<div class="loading">')[0];
-  let html = backHtml;
+  if(area.innerHTML.indexOf('<div class="loading">') !== -1){
+    window._findingHead = area.innerHTML.split('<div class="loading">')[0];
+  }
+  let html = window._findingHead || '';
 
   if(!items || !items.length){
     if(!showAllStatus){
@@ -9203,16 +9157,15 @@ function cxRp(n){
 }
 
 function renderCapex(){
-  var area = document.getElementById('content-area');
-  cxFresh();
-  area.innerHTML = '<div class="section-title">Capex &amp; NR</div><div class="loading">Loading data capex...</div>';
+  if(!CX.unit) CX.unit = CURRENT_USER.role === 'KUYM' ? 'KUYM' : 'JLMM';
+  if(!cacheHas('capex|' + CX.unit)){
+    document.getElementById('content-area').innerHTML = '<div class="section-title">Capex &amp; NR</div><div class="loading">Loading data capex...</div>';
+  }
   cxLoad();
 }
 
 function cxLoad(cb){
   var area = document.getElementById('content-area'), unit = CX.unit;
-  delete window._dataCache['capex|' + unit];
-  try{ localStorage.removeItem(_pKey('capex|' + unit)); }catch(e){}
   cachedCall('capex|' + unit, function(ok, bad){
     google.script.run.withSuccessHandler(ok).withFailureHandler(bad).getCapexData(CURRENT_USER.email, unit);
   }, function(res){
@@ -9230,19 +9183,18 @@ function cxLoad(cb){
 function cxGo(u){ CX.unit = u; CX.part = 'ALL'; CX.filter = 'ALL'; goTo('capex'); }
 
 function cxDashLoad(){
-  var area = document.getElementById('capex-dash-area');
-  if(!area) return;
+  if(!document.getElementById('capex-dash-area')) return;
   var r = CURRENT_USER.role;
   var units = r === 'JLMM' ? ['JLMM'] : (r === 'KUYM' ? ['KUYM', 'KUYZ'] : ['JLMM', 'KUYM', 'KUYZ']);
-  cxFresh();
-  var got = {}, left = units.length;
+  var got = {};
+  function isi(u, res){
+    got[u] = res;
+    if(Object.keys(got).length === units.length) cxDashDraw(units, got);
+  }
   units.forEach(function(u){
-    delete window._dataCache['capex|' + u];
-    try{ localStorage.removeItem(_pKey('capex|' + u)); }catch(e){}
     cachedCall('capex|' + u, function(ok, bad){
       google.script.run.withSuccessHandler(ok).withFailureHandler(bad).getCapexData(CURRENT_USER.email, u);
-    }, function(res){ got[u] = res; if(--left === 0) cxDashDraw(units, got); },
-       function(){ got[u] = null; if(--left === 0) cxDashDraw(units, got); });
+    }, function(res){ isi(u, res); }, function(){ isi(u, null); });
   });
 }
 
@@ -11147,5 +11099,18 @@ function fmInject(){
   document.body.insertAdjacentHTML('beforeend', h);
 }
 </script>
+<script>
+['goTo','renderDashboardPabrikView','drillDownJenis','drillDownList','openMonitoringList','renderMonitoringMenu',
+ 'renderFindingList','renderCapex','isvOpen','isvDrawList','tvLoad','rendereFormMenu','fmOpen'].forEach(function(n){
+  var asli = window[n];
+  if(typeof asli !== 'function') return;
+  window[n] = function(){ window._viewSeq++; return asli.apply(this, arguments); };
+});
+function segarkanNotif(){
+  if(CURRENT_USER && CURRENT_TAB === 'dashboard' && !document.hidden) loadDashboardNotifications();
+}
+setInterval(segarkanNotif, 60000);
+document.addEventListener('visibilitychange', segarkanNotif);
+</script>
 </body>
-</html>s
+</html>
